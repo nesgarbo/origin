@@ -7,6 +7,7 @@
 #include "core/keys.h"
 #include "core/applog.h"
 #include "core/form.h"
+#include "ui/gfx.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,18 @@ int ios_ui_brightness_get(void);
 int ios_ui_brightness_set(int pct);
 int ios_ui_volume_get(void);
 int ios_ui_open_url(const char *url);
+void ios_ui_field_place(SDL_Window *win, int id, float x, float y, float w, float h, const char *ph, int kind, int ret,
+                        int secure, uint32_t tint);
+void ios_ui_field_hide(int id);
+int ios_ui_field_text(int id, char *out, int cap);
+void ios_ui_field_set_text(int id, const char *s);
+void ios_ui_field_focus(int id);
+int ios_ui_field_focused(void);
+int ios_ui_field_poll(int *id);
+float ios_ui_keyboard_height(void);
+void ios_ui_field_type(const char *utf8);
+int ios_ui_sheet_open(SDL_Window *w, const char *url);
+void ios_ui_sheet_close(void);
 
 static void mkdirs(const char *p) {
   char b[1024];
@@ -196,6 +209,55 @@ int plat_open_url(const char *url) {
     return 0;
   fprintf(stderr, "[open] %.200s\n", url);
   return ios_ui_open_url(url);
+}
+/* the fields: the canvas's units become the window's points (the window is measured in points, the canvas in dp) */
+static float pts_per_unit(void) {
+  int wp = 0, hp = 0;
+  if (sw)
+    SDL_GetWindowSize(sw, &wp, &hp);
+  return wp > 0 && SB_W > 0 ? (float)wp / SB_W : 1;
+}
+int plat_field_native(void) {
+  return 1;
+}
+void plat_field_place(int id, float x, float y, float w, float h, const char *placeholder, int kind, int ret,
+                      int secure, uint32_t tint) {
+  float s = pts_per_unit();
+  ios_ui_field_place(sw, id, x * s, y * s, w * s, h * s, placeholder, kind, ret, secure, tint);
+}
+void plat_field_hide(int id) {
+  ios_ui_field_hide(id);
+}
+int plat_field_text(int id, char *out, int cap) {
+  return ios_ui_field_text(id, out, cap);
+}
+void plat_field_set_text(int id, const char *s) {
+  ios_ui_field_set_text(id, s);
+}
+void plat_field_focus(int id) {
+  ios_ui_field_focus(id);
+}
+int plat_field_focused(void) {
+  return ios_ui_field_focused();
+}
+int plat_field_poll(int *id) {
+  return ios_ui_field_poll(id);
+}
+float plat_keyboard_height(void) {
+  float s = pts_per_unit();
+  return s > 0 ? ios_ui_keyboard_height() / s : 0;
+}
+void plat_field_type(const char *utf8) {
+  ios_ui_field_type(utf8);
+}
+int plat_browser_sheet(const char *url) {
+  if (strncmp(url, "https://", 8))
+    return 0;
+  fprintf(stderr, "[open] sheet %.200s\n", url);
+  return ios_ui_sheet_open(sw, url);
+}
+void plat_browser_sheet_close(void) {
+  ios_ui_sheet_close();
 }
 /* iOS has one brightness, the screen's: the app moves it and does not give it back (the swipe is the user's own) */
 int plat_brightness_get(void) {

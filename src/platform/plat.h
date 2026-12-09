@@ -71,6 +71,73 @@ void plat_immersive(int on);
 void plat_haptic(void);
 void plat_safe_area(int *top, int *bottom, int *left, int *right);
 int plat_open_url(const char *url);
+/* a phone's own text fields (SB_PLAT_FIELDS in target.h; iOS): a real UITextField laid over the canvas, so that paste,
+   the caret, selection, the password manager and the keyboard of the field's kind (email, password) all work as in any
+   app. The page draws the box behind it; the text, the hint and the caret are the system's. Fields are told by id (0 to
+   3) where they are every frame they show (canvas units) and hidden when they do not. Elsewhere (Android, the desktop
+   preview) plat_field_native() is 0 and the page types through SDL's text input as before. */
+enum {
+  PF_TEXT,
+  PF_EMAIL,
+  PF_PASSWORD
+}; /* the kind: its keyboard, auto-capitalisation and what the password manager offers */
+enum { PF_NEXT, PF_GO, PF_DONE }; /* the return key's word */
+enum { PF_EV_NONE, PF_EV_RETURN }; /* what plat_field_poll tells */
+#if SB_PLAT_FIELDS
+int plat_field_native(void);
+void plat_field_place(int id, float x, float y, float w, float h, const char *placeholder, int kind, int ret,
+                      int secure, uint32_t tint);
+void plat_field_hide(int id);
+int plat_field_text(int id, char *out, int cap); /* what the field holds now (UTF-8); its length */
+void plat_field_set_text(int id, const char *s);
+void plat_field_focus(int id); /* the keyboard opens on that field; -1 puts it away */
+int plat_field_focused(void); /* the field with the keyboard, or -1 */
+int plat_field_poll(int *id); /* an event from a field (PF_EV_*), one per call */
+float plat_keyboard_height(void); /* how much of the canvas's bottom the keyboard covers now (canvas units) */
+void plat_field_type(const char *utf8); /* typed into the focused field, as a key would (development scripts) */
+/* the service's page in a sheet over the app (SFSafariViewController): the person stays in the app, and the page can be
+   closed by the app when the sign-in is approved; elsewhere it opens the browser and closing does nothing */
+int plat_browser_sheet(const char *url);
+void plat_browser_sheet_close(void);
+#else
+static inline int plat_field_native(void) {
+  return 0;
+}
+static inline void plat_field_place(int id, float x, float y, float w, float h, const char *placeholder, int kind,
+                                    int ret, int secure, uint32_t tint) {
+  (void)id, (void)x, (void)y, (void)w, (void)h, (void)placeholder, (void)kind, (void)ret, (void)secure, (void)tint;
+}
+static inline void plat_field_hide(int id) {
+  (void)id;
+}
+static inline int plat_field_text(int id, char *out, int cap) {
+  (void)id, (void)out, (void)cap;
+  return 0;
+}
+static inline void plat_field_set_text(int id, const char *s) {
+  (void)id, (void)s;
+}
+static inline void plat_field_focus(int id) {
+  (void)id;
+}
+static inline int plat_field_focused(void) {
+  return -1;
+}
+static inline int plat_field_poll(int *id) {
+  (void)id;
+  return PF_EV_NONE;
+}
+static inline float plat_keyboard_height(void) {
+  return 0;
+}
+static inline void plat_field_type(const char *utf8) {
+  (void)utf8;
+}
+static inline int plat_browser_sheet(const char *url) {
+  return plat_open_url(url);
+}
+static inline void plat_browser_sheet_close(void) {}
+#endif
 /* the window's brightness and the system's media volume, for a phone's swipes on the film (0-100; stubs elsewhere) */
 int plat_brightness_get(void); /* this window's brightness 0-100; when it follows the system, the system's level (0-100); -1 unknown/unsupported */
 int plat_brightness_set(int pct); /* 0-100 for this window; -1 = follow the system again; returns 1 done, 0 unsupported */

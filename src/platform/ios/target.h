@@ -25,6 +25,7 @@
 #define SB_CAPS_FROM_ENV 1 /* what the display and decoders can do arrives in SB_TVCAPS (plat_pre_init sets it) */
 #define SB_P2P_DISK_ONLY 1 /* the P2P window in the data folder as segment files */
 #define SB_REMOTE_GUIDE 0 /* no remote: the first-start tour leaves out its keys */
+#define SB_PLAT_FIELDS 1 /* real text fields and the browser sheet (ios_ui.m): plat_field_*, plat_browser_sheet */
 #define SB_PHONE_TYPE 0 /* no "Type on your phone" code in Search: the phone's own keyboard types */
 #define SB_FONT_DIR "/System/Library/Fonts"
 #define SB_FONTS_EXACT 1
