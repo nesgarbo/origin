@@ -16,7 +16,8 @@
 #define SB_ADAPTIVE_LAYOUT 1 /* the layout follows the surface: dp on a phone (core/form.h) */
 #define SB_STATIC_CURL 1 /* libcurl linked in (tools/apple/build-deps.sh) */
 #define SB_CACHE_MB 200
-#define SB_IMG_BUDGET_MB 64
+#define SB_IMG_BUDGET_MB 128
+#define SB_IMG_HIQ 1 /* sharper picture sources: a phone's screen is 3 pixels to the point */
 #define SB_UP_BUDGET_KB 4096
 #define SB_UP_PER_FRAME 32
 #define SB_MANUAL_UPDATE 1 /* a sideloaded app cannot replace itself: the new IPA opens in the browser */
