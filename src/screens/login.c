@@ -9,6 +9,7 @@
 #include "ui/gfx.h"
 #include "ui/text.h"
 #include "ui/qr.h"
+#include "ui/icon.h"
 #include "ui/img.h"
 #include "ui/glass.h"
 #include "ui/widgets.h"
@@ -49,8 +50,23 @@ static struct {
   Nudge nudge;
   double t0;
   Osk osk;
+  /* a phone */
+  int stage, sheet, otherOpen, showPass, busy, errKind, qrErr, opened, wantFocus, shown, placed;
+  float sheetK, kbS;
 } L;
 
+enum { ST_INTRO, ST_WAYS, ST_EMAIL };
+enum { ER_NONE, ER_CREDENTIALS, ER_NET, ER_OTHER, ER_NO_EMAIL, ER_NO_PASS, ER_BAD_EMAIL };
+static int err_kind(const char *e) { /* what a service said, as one of the few things a person can do something about */
+  if (!e || !*e)
+    return ER_OTHER;
+  if (!strcmp(e, "No connection"))
+    return ER_NET;
+  if (strstr(e, "assphrase") || strstr(e, "assword") || strstr(e, "not found") || strstr(e, "Wrong") ||
+      strstr(e, "nvalid"))
+    return ER_CREDENTIALS;
+  return ER_OTHER;
+}
 static void reveal(void) {
   if (L.revealed)
     return;
@@ -88,6 +104,7 @@ static void on_create(int status, const unsigned char *body, size_t len, void *u
   cJSON *j = status == 200 ? net_json(body) : NULL;
   const char *code = js_str(j, "code", NULL), *link = js_str(j, "link", NULL);
   if (!code || !*code) {
+    L.qrErr = status == 0 ? 1 : 2; /* (a phone says which, with a way to try again) */
     snprintf(L.stat, sizeof L.stat, "%s", T("QR unavailable — use email"));
     reveal();
     cJSON_Delete(j);
@@ -98,6 +115,7 @@ static void on_create(int status, const unsigned char *body, size_t len, void *u
   if (!L.link[0])
     snprintf(L.link, sizeof L.link, "https://link.stremio.com/%s", code);
   L.stat[0] = 0;
+  L.qrErr = 0;
   L.qrOk = 1; /* (no status under the code: it simply works) */
   L.pollAt = app_now() + 2.5;
   reveal(); /* everything comes in once the code is drawn */
@@ -108,6 +126,7 @@ static void on_nv_qr(int ok, const char *err, void *ud) {
   if (!L.svc)
     return;
   if (!ok) {
+    L.qrErr = err && !strcmp(err, "No connection") ? 1 : 2;
     snprintf(L.stat, sizeof L.stat, "%s", T(err && *err ? err : "QR unavailable \xe2\x80\x94 use email"));
     reveal();
     return;
@@ -115,6 +134,7 @@ static void on_nv_qr(int ok, const char *err, void *ud) {
   snprintf(L.code, sizeof L.code, "%s", nv_qr_code());
   snprintf(L.link, sizeof L.link, "%s", nv_qr_link());
   L.stat[0] = 0;
+  L.qrErr = 0;
   L.qrOk = 1;
   L.pollAt = app_now() + nv_qr_poll_s();
   reveal();
@@ -125,6 +145,7 @@ static void start_qr(void) {
   L.started = 1;
   L.stat[0] = 0;
   L.qrOk = 0;
+  L.qrErr = 0;
   if (L.svc)
     nv_qr_start(on_nv_qr, NULL);
   else
@@ -173,6 +194,9 @@ void login_finish(const char *ak) {
   L.done = 1;
   L.editing = 0;
   SDL_StopTextInput();
+  plat_browser_sheet_close(); /* approved in the sheet: the sheet goes and the app is there */
+  plat_field_focus(-1);
+  plat_field_set_text(1, "");
   timer_start(&L.doneT, 0.6f);
   L.doneAt = app_now();
   L.left = 3;
@@ -202,6 +226,7 @@ static void on_profiles(int ok, const char *err, void *ud) {
       login_back_to_form();
     }
     snprintf(L.err, sizeof L.err, "%s", T(err && *err ? err : "Sign-in failed"));
+    L.errKind = err_kind(err);
     return;
   }
   if (getenv("SB_NV_PROFILE")) {
@@ -215,6 +240,8 @@ static void nv_signed(void) {
   L.loadingProfiles = 1;
   L.editing = 0;
   SDL_StopTextInput();
+  plat_browser_sheet_close();
+  plat_field_focus(-1);
   osk_close(&L.osk);
   nv_pull_profiles(on_profiles, NULL);
 }
@@ -247,23 +274,52 @@ static void on_nv_poll(int ok, const char *err, void *ud) {
 }
 static void on_nv_login(int ok, const char *err, void *ud) {
   (void)ud;
+  L.busy = 0;
   if (!ok) {
     snprintf(L.err, sizeof L.err, "%s", T(err && *err ? err : "Sign-in failed"));
+    L.errKind = err_kind(err);
     return;
   }
   L.err[0] = 0;
+  L.errKind = ER_NONE;
   nv_signed();
 }
 static void on_login(int ok, const char *err, void *ud) {
   (void)ud;
+  L.busy = 0;
   if (!ok) {
     snprintf(L.err, sizeof L.err, "%s", err && *err ? err : T("Sign-in failed"));
+    L.errKind = err_kind(err);
     return;
   }
-  L.err[0] = 0; /* sb_login stored the key and the user */
+  L.err[0] = 0;
+  L.errKind = ER_NONE; /* sb_login stored the key and the user */
   login_finish(sb_auth_key());
 }
 static void do_email(void) {
+  if (form_touch()) { /* a phone says which field is wrong, under it, and puts the keyboard there */
+    if (L.busy)
+      return;
+    size_t n = strlen(L.email), a = 0;
+    while (a < n && (L.email[a] == ' ' || L.email[a] == '\n' || L.email[a] == '\t'))
+      a++;
+    while (n > a && (L.email[n - 1] == ' ' || L.email[n - 1] == '\n' || L.email[n - 1] == '\t'))
+      n--;
+    memmove(L.email, L.email + a, n - a); /* (a pasted address often carries a space) */
+    L.email[n - a] = 0;
+    L.errKind = !L.email[0] ? ER_NO_EMAIL : !strchr(L.email, '@') ? ER_BAD_EMAIL : !L.pass[0] ? ER_NO_PASS : ER_NONE;
+    if (L.errKind) {
+      L.wantFocus = L.errKind == ER_NO_PASS ? 1 : 0;
+      return;
+    }
+    L.busy = 1;
+    L.err[0] = 0;
+    if (L.svc)
+      nv_login_email(L.email, L.pass, on_nv_login, NULL);
+    else
+      sb_login(L.email, L.pass, on_login, NULL);
+    return;
+  }
   if (!L.email[0] || !L.pass[0]) {
     snprintf(L.err, sizeof L.err, "%s", T("Enter email and password"));
     return;
@@ -300,12 +356,20 @@ static void enter(const void *p) {
   } /* signed in, no profile chosen yet */
   L.zone = 0;
   L.editing = 0;
+  if (form_touch()) /* the first start explains; once it has been read the sign-in starts at the ways in */
+    L.stage = L.adding || store_get("phoneIntro", NULL) ? ST_WAYS : ST_INTRO;
+  L.wantFocus = -1;
+  L.sheet = 0;
   L.t0 = app_now();
   if (!L.revealed)
     L.revealAt = app_now() + 1.6; /* the halves wait for the QR code (1.6 s at most), then rise in together */
   start_qr();
 }
 static void leave(void) {
+  for (int i = 0; i < 2; i++)
+    plat_field_hide(i);
+  L.placed = L.shown = 0;
+  plat_browser_sheet_close();
   if (L.pollReq)
     net_cancel(L.pollReq);
   L.pollReq = 0;
@@ -313,6 +377,10 @@ static void leave(void) {
   L.editing = 0;
 }
 static void login_browser(int a, int b);
+static void ph_field(int z, int b);
+static void ph_signin(int a, int b);
+static void ph_blur(void);
+static void ph_stage(int st, int b);
 
 #if SB_PRECISE_POINTER_NAV
 void login_tab(int reverse) {
@@ -337,11 +405,35 @@ void login_tab(int reverse) {
 static int key(int k) {
   if (L.done)
     return 1;
-  if (form_touch() && L.editing && k == K_BACK) {
-    L.editing = 0;
-    SDL_StopTextInput();
-    return 1;
-  } /* a phone: Back puts the keyboard away */
+  if (form_touch()) {
+    if (L.sheet && (k == K_BACK || k == K_OK)) {
+      L.sheet = 0;
+      return 1;
+    }
+    if (plat_field_native() && k == K_OK &&
+        plat_field_focused() >= 0) { /* (a script's Return: the field's own comes by itself) */
+      if (plat_field_focused() == 0)
+        L.wantFocus = 1;
+      else
+        ph_signin(0, 0);
+      return 1;
+    }
+    if (L.editing && k == K_OK) { /* a keyboard's Return (SDL's input): on to the password, then send */
+      if (L.zone == 0)
+        ph_field(1, 0);
+      else
+        ph_signin(0, 0);
+      return 1;
+    }
+    if (k == K_BACK && (L.editing || plat_field_focused() >= 0)) { /* Back puts the keyboard away */
+      ph_blur();
+      return 1;
+    }
+    if (k == K_BACK && L.stage == ST_EMAIL) {
+      ph_stage(ST_WAYS, 0);
+      return 1;
+    }
+  }
   if (L.editing && L.osk.open) {
     char *f = L.zone ? L.pass : L.email;
     int r = osk_key(&L.osk, k, f, 128);
@@ -452,6 +544,10 @@ static int key(int k) {
   return 1;
 }
 static void text(const char *s) {
+  if (form_touch() && plat_field_native()) { /* (a development script types; people type in the field itself) */
+    plat_field_type(s);
+    return;
+  }
   if (!L.editing || L.done)
     return;
   char *f = L.zone ? L.pass : L.email;
@@ -468,7 +564,44 @@ static void text(const char *s) {
   if (strlen(f) + strlen(s) < 127)
     strcat(f, s);
 }
+/* a phone: the native fields' words, their return key, the keyboard's height and the sheet's slide */
+static void phone_tick(float dt) {
+  if (plat_field_native() && L.stage == ST_EMAIL && !L.done) {
+    char b[128];
+    plat_field_text(0, b, sizeof b);
+    snprintf(L.email, sizeof L.email, "%s", b);
+    plat_field_text(1, b, sizeof b);
+    snprintf(L.pass, sizeof L.pass, "%s", b);
+    int id, ev;
+    while ((ev = plat_field_poll(&id)) != PF_EV_NONE)
+      if (ev == PF_EV_RETURN) {
+        if (id == 0)
+          L.wantFocus = 1;
+        else
+          ph_signin(0, 0);
+      }
+    if ((L.errKind == ER_NO_EMAIL || L.errKind == ER_BAD_EMAIL) && L.email[0] && strchr(L.email, '@'))
+      L.errKind = ER_NONE;
+    if (L.errKind == ER_NO_PASS && L.pass[0])
+      L.errKind = ER_NONE; /* the mistake is mended: its words go */
+  }
+  if (L.wantFocus >= 0 && L.stage == ST_EMAIL && (L.placed & (1 << L.wantFocus))) {
+    if (plat_field_native())
+      plat_field_focus(L.wantFocus);
+    else
+      ph_field(L.wantFocus, 0);
+    L.wantFocus = -1;
+  }
+  float kb = L.stage == ST_EMAIL ? plat_keyboard_height() : 0, k = dt * 14 > 1 ? 1 : dt * 14;
+  L.kbS += (kb - L.kbS) * k;
+  float sk = L.sheet ? 1 : 0, ks = dt * 12 > 1 ? 1 : dt * 12;
+  L.sheetK += (sk - L.sheetK) * ks;
+  if (fabsf(L.sheetK - sk) < 0.004f)
+    L.sheetK = sk;
+}
 static void tick(float dt) {
+  if (form_touch())
+    phone_tick(dt);
   timer_tick(&L.in, dt);
   nudge_tick(&L.nudge, dt);
   osk_tick(&L.osk, dt);
@@ -573,125 +706,410 @@ void login_backdrop_draw(void) {
   gfx_rect(0, 0, SB_W, SB_H, PAGE | 0xff000000u);
 } /* Home's own page colour, flat: the sign-in, Who's watching, the guide and the loading after signing in */
 
-/* ---- a phone (core/form.h): one column, typed on the system's keyboard. "Sign in with your browser" opens the
-   service's own page for the code on this phone; once it is approved there the app goes on by itself (the same
-   polling as the TV's code). Or the email and password, as on the TV ---- */
+/* ---- a phone (core/form.h): one column. A first start explains what Origin is; then the ways in: the service's own
+   page in a browser sheet (the code is approved there and the app goes on by itself, the same polling as the TV's code,
+   and closes the sheet), a code for another device, or email and password in the phone's own text fields (paste, the
+   password manager and the right keyboard work: plat_field_*). Where there are no native fields (Android for now) the
+   same page types through SDL's text input and draws the text itself ---- */
+#define PH_SITE_STREMIO "https://www.stremio.com/register"
+#define PH_SITE_NUVIO "https://nuvio.tv"
+#define PH_FORGOT_STREMIO "https://web.stremio.com/#/intro"
+static const uint32_t PH_ERR = 0xffff8a8au;
+
+static float col_w(void) {
+  float W = SB_W - 2 * PH_M;
+  return W > 440 ? 440 : W;
+}
+static float para(const char *s, float x, float y, float w, int px, int wt, uint32_t c, int al, float lh,
+                  int maxLines) {
+  int n = text_wrap_count(s, w, maxLines, px, wt, 0);
+  text_draw_wrapped(s, al == ALIGN_CENTER ? x + w / 2 : x, y, w, maxLines, px, wt, c, 0, al, lh);
+  return (n < 1 ? 1 : n) * lh;
+}
+/* a button: 0 the accent, 1 a quiet one, 2 one that waits */
+static void ph_button(const char *label, float x, float y, float w, float h, int style, HitFn act, int a, int b) {
+  int pr = style != 2 && touch_pressed(NULL, act, a, b);
+  uint32_t acc = ACC | 0xff000000u;
+  uint32_t bg = style == 0 ? (pr ? col_alpha(acc, 0.7f) : acc) : style == 1 ? WHITE_A(pr ? 60 : 30) : WHITE_A(20);
+  uint32_t fg = style == 0 ? (ACC_FG | 0xff000000u) : style == 1 ? PH_TXT : PH_TXT2;
+  gfx_rrect(x, y, w, h, 12, bg);
+  text_draw(label, x + w / 2, y + h / 2 - text_line_height(PH_TX_BODY + 2) / 2.0f, PH_TX_BODY + 2, 700, fg, 0, w - 24,
+            ALIGN_CENTER);
+  if (style != 2)
+    hit_act(x, y, w, h, act, a, b);
+}
+/* a line that is only a link */
+static void ph_link(const char *label, float cx, float y, float w, HitFn act, int a, int b, uint32_t col) {
+  int pr = touch_pressed(NULL, act, a, b);
+  text_draw(label, cx, y + (PH_TOUCH - text_line_height(PH_TX_BODY)) / 2.0f, PH_TX_BODY, 600,
+            pr ? col_alpha(col, 0.6f) : col, 0, w, ALIGN_CENTER);
+  hit_act(cx - w / 2, y, w, PH_TOUCH, act, a, b);
+}
+
+static void ph_blur(void) {
+  if (L.editing || plat_field_focused() >= 0) {
+    plat_field_focus(-1);
+    L.editing = 0;
+    SDL_StopTextInput();
+  }
+}
+static void ph_bg(int a, int b) { /* a tap on the page itself puts the keyboard away */
+  (void)a;
+  (void)b;
+  ph_blur();
+}
 static void ph_field(int z, int b) {
   (void)b;
   if (L.done || L.loadingProfiles)
     return;
   L.zone = z;
   L.editing = 1;
-  SDL_StartTextInput();
+  if (plat_field_native())
+    plat_field_focus(z);
+  else
+    SDL_StartTextInput();
 }
 static void ph_signin(int a, int b) {
   (void)a;
   (void)b;
-  L.editing = 0;
-  SDL_StopTextInput();
+  ph_blur();
   do_email();
 }
 static void login_browser(int a, int b) {
   (void)a;
   (void)b;
-  if (L.link[0] && !plat_open_url(L.link))
+  if (!L.link[0])
+    return;
+  if (plat_browser_sheet(L.link))
+    L.opened = 1;
+  else
+    toast(T("Could not open the link"), 2000, NULL);
+}
+static void ph_open(int which, int b) { /* 0 the account page, 1 the password page */
+  (void)b;
+  const char *u = which ? (L.svc ? NULL : PH_FORGOT_STREMIO) : (L.svc ? PH_SITE_NUVIO : PH_SITE_STREMIO);
+  if (u && !plat_browser_sheet(u))
     toast(T("Could not open the link"), 2000, NULL);
 }
 static void ph_svc(int v, int b) {
   (void)b;
   set_service(v);
+  L.opened = 0;
+  L.qrErr = 0;
+  L.errKind = ER_NONE;
 }
-static void ph_input(float x, float y, float w, int z, const char *ph, const char *val, int secret) {
-  int on = L.editing && L.zone == z;
-  gfx_rrect(x, y, w, 50, 12, on ? WHITE_A(36) : WHITE_A(20));
+static void ph_retry(int a, int b) {
+  (void)a;
+  (void)b;
+  L.qrErr = 0;
+  L.started = 0;
+  L.stat[0] = 0;
+  start_qr();
+}
+static void ph_stage(int st, int b) {
+  (void)b;
+  ph_blur();
+  if (st == ST_WAYS && L.stage == ST_INTRO) {
+    store_set("phoneIntro", "1");
+    store_flush();
+  }
+  L.stage = st;
+  L.errKind = ER_NONE;
+  if (st == ST_EMAIL)
+    L.wantFocus = 0; /* the keyboard opens on the email, as on any sign-in page */
+}
+static void ph_sheet(int on, int b) {
+  (void)b;
+  L.sheet = on;
+}
+static void ph_cancel(int a, int b) { /* adding another account: back to the one that waits */
+  (void)a;
+  (void)b;
+  key(K_BACK);
+}
+static void ph_other(int a, int b) {
+  (void)a;
+  (void)b;
+  L.otherOpen = !L.otherOpen;
+}
+static void ph_eye(int a, int b) {
+  (void)a;
+  (void)b;
+  L.showPass = !L.showPass;
+}
+
+/* a field's box. Native: the system's field sits inside it (it is transparent). Else the box draws the text and a caret
+ */
+static void ph_input(float x, float y, float w, int z, const char *ph, const char *val, int kind, int ret,
+                     float rightRoom) {
+  int native = plat_field_native();
+  int on = native ? plat_field_focused() == z : (L.editing && L.zone == z);
+  gfx_rrect(x, y, w, 52, 12, on ? WHITE_A(36) : WHITE_A(20));
   if (on)
-    gfx_ring(x, y, w, 50, 12, 1.5f, col_alpha(ACC | 0xff000000u, 0.9f));
+    gfx_ring(x, y, w, 52, 12, 1.5f, col_alpha(ACC | 0xff000000u, 0.9f));
+  int secret = kind == PF_PASSWORD && !L.showPass;
+  if (native) {
+    plat_field_place(z, x + 14, y, w - 28 - rightRoom, 52, ph, kind, ret, secret, ACC | 0xff000000u);
+    L.shown |= 1 << z;
+    return;
+  }
   char shown[300];
   if (secret) {
-    size_t n = 0, k = 0;
+    size_t k = 0;
     for (const char *c = val; *c && k + 4 < sizeof shown; c++)
       if (((unsigned char)*c & 0xc0) != 0x80) {
         memcpy(shown + k, "\xe2\x80\xa2", 3);
         k += 3;
-        n++;
       }
     shown[k] = 0;
-    (void)n;
   } else
     snprintf(shown, sizeof shown, "%s", val);
-  float ty = y + 25 - text_line_height(PH_TX_BODY + 2) / 2.0f, tw = 0;
+  float ty = y + 26 - text_line_height(PH_TX_BODY + 3) / 2.0f, tw = 0;
   if (*shown)
-    tw = text_draw(shown, x + 14, ty, PH_TX_BODY + 2, 500, PH_TXT, 0, w - 28, ALIGN_LEFT);
+    tw = text_draw(shown, x + 14, ty, PH_TX_BODY + 3, 500, PH_TXT, 0, w - 28 - rightRoom, ALIGN_LEFT);
   else
-    text_draw(ph, x + 14, ty, PH_TX_BODY + 2, 500, PH_TXT2, 0, w - 28, ALIGN_LEFT);
+    text_draw(ph, x + 14, ty, PH_TX_BODY + 3, 500, PH_TXT2, 0, w - 28 - rightRoom, ALIGN_LEFT);
   if (on && fmod(app_now(), 1.0) < 0.6)
-    gfx_rect(x + 14 + tw + 1, y + 13, 2, 24, ACC | 0xff000000u);
-  hit_act(x, y, w, 50, ph_field, z, 0);
+    gfx_rect(x + 14 + tw + 1, y + 14, 2, 24, ACC | 0xff000000u);
+  hit_act(x, y, w - rightRoom, 52, ph_field, z, 0);
 }
-static void draw_phone(void) {
-  login_backdrop_draw();
-  gfx_rect(0, 0, SB_W, SB_H, BLACK_A(90));
-  float W = SB_W - 2 * PH_M;
-  if (W > 440)
-    W = 440;
-  float x = (SB_W - W) / 2, y = SB_H * 0.08f;
-  if (L.editing)
-    y -= 40; /* (room for the keyboard) */
-  text_draw("Origin", SB_W / 2, y, 34, 800, PH_TXT, -0.8f, 0, ALIGN_CENTER);
-  y += 56;
-  if (L.done || L.loadingProfiles) {
-    text_draw(T(L.done ? "Signing in…" : "Loading profiles…"), SB_W / 2, y + 40, PH_TX_ROW, 600, PH_TXT2, 0, W,
-              ALIGN_CENTER);
-    return;
+static void fields_trim(void) { /* the fields that this frame did not place go away (and take the keyboard with them) */
+  for (int i = 0; i < 2; i++)
+    if ((L.placed & (1 << i)) && !(L.shown & (1 << i)))
+      plat_field_hide(i);
+  L.placed = L.shown;
+  L.shown = 0;
+}
+
+static void draw_wordmark(float y, int px) {
+  float ww = splash_wordmark_width(px);
+  splash_wordmark_draw((SB_W - ww) / 2, y, px, PH_TXT);
+}
+/* the first start: what this is, in a few words, before it asks for anything */
+static void draw_intro(float top) {
+  float W = col_w(), x = (SB_W - W) / 2, y = top + SB_H * 0.07f;
+  draw_wordmark(y, 40);
+  y += 40 * 1.5f + 22;
+  y += para(T("Your Stremio or Nuvio library, on your phone"), x, y, W, 28, 800, PH_TXT, ALIGN_LEFT, 34, 3) + 10;
+  y += para(T("Origin hosts nothing. It starts empty and plays what the addons in your account return."), x, y, W,
+            PH_TX_ROW - 1, 500, PH_TXT2, ALIGN_LEFT, 22, 4) +
+       26;
+  static const char *const icon[3] = { "g_sync", "set_addon", "g_bolt" };
+  static const char *const line[3] = { "Your library and progress follow your account.",
+                                       "Your addons bring the titles, so there is nothing to download first.",
+                                       "A fast player with subtitles, audio tracks and gestures." };
+  for (int i = 0; i < 3; i++) {
+    gfx_rrect(x, y, 40, 40, 20, col_alpha(ACC | 0xff000000u, 0.22f));
+    icon_draw(icon[i], x + 10, y + 10, 20, ACC | 0xff000000u);
+    float h = para(T(line[i]), x + 56, y + 2, W - 56, PH_TX_BODY + 1, 500, PH_TXT, ALIGN_LEFT, 20, 3);
+    y += (h < 40 ? 40 : h + 4) + 16;
   }
+  float b, t, l, r;
+  form_safe(&t, &b, &l, &r);
+  float by = SB_H - b - 20 - 52 - 8 - PH_TOUCH;
+  ph_button(T("Sign in"), x, by, W, 52, 0, ph_stage, ST_WAYS, 0);
+  ph_link(T("What do I need?"), SB_W / 2, by + 52 + 8, W, ph_sheet, 1, 0, PH_TXT2);
+}
+/* the ways in: the browser first, a code for another device, email last */
+static void draw_ways(float top) {
+  float W = col_w(), x = (SB_W - W) / 2, y = top + 20;
+  if (L.adding) {
+    ph_link(T("Cancel"), x + 28, y - 6, 80, ph_cancel, 0, 0, PH_TXT2);
+  }
+  draw_wordmark(y, 28);
+  y += 28 * 1.5f + 18;
+  text_draw(T("Sign in"), x, y, PH_TX_H1 + 2, 800, PH_TXT, -0.4f, W, ALIGN_LEFT);
+  y += text_line_height(PH_TX_H1 + 2) + 4;
+  y += para(T("Use the account you already have. Your library and addons come with it."), x, y, W, PH_TX_BODY + 1, 500,
+            PH_TXT2, ALIGN_LEFT, 21, 3) +
+       18;
   if (nv_configured() && !L.adding) { /* which account: Stremio | Nuvio */
-    float sw = W, hw = sw / 2;
-    gfx_rrect(x, y, sw, 40, 20, WHITE_A(20));
+    float hw = W / 2;
+    gfx_rrect(x, y, W, 40, 20, WHITE_A(20));
     gfx_rrect(x + 3 + L.svc * hw, y + 3, hw - 6, 34, 17, WHITE_A(255));
     for (int i = 0; i < 2; i++) {
       text_draw(i ? "Nuvio" : "Stremio", x + hw * i + hw / 2, y + 20 - text_line_height(PH_TX_BODY) / 2.0f, PH_TX_BODY,
                 700, L.svc == i ? RGB(18, 18, 20) : PH_TXT, 0, 0, ALIGN_CENTER);
       hit_act(x + hw * i, y, hw, 40, ph_svc, i, 0);
     }
-    y += 58;
+    y += 48;
   }
-  /* the browser */
-  if (L.qrOk) {
-    int pr = touch_pressed(NULL, login_browser, 0, 0);
-    gfx_rrect(x, y, W, 50, 12, pr ? WHITE_A(200) : WHITE_A(255));
-    const char *bl = T("Sign in with your browser");
-    text_draw(bl, SB_W / 2, y + 25 - text_line_height(PH_TX_BODY + 1) / 2.0f, PH_TX_BODY + 1, 700, RGB(18, 18, 20), 0,
-              W - 20, ALIGN_CENTER);
-    hit_act(x, y, W, 50, login_browser, 0, 0);
-    y += 58;
-    char c[96];
-    snprintf(c, sizeof c, "%s %s", T("Code"), L.code);
-    text_draw(c, SB_W / 2, y, PH_TX_SMALL + 1, 600, PH_TXT2, 0.5f, W, ALIGN_CENTER);
-    y += 30;
+  y += para(T(L.svc ? "Your Nuvio account and its profiles." : "Your Stremio account: library, progress and addons."),
+            x, y, W, PH_TX_SMALL + 1, 500, PH_TXT2, ALIGN_LEFT, 18, 2) +
+       16;
+  if (L.qrErr) { /* offline, or the service did not answer: said, with a way to try again */
+    const char *m = L.qrErr == 1 ? "No connection. Check your internet and try again."
+                                 : "The sign-in service did not answer. Try again in a moment.";
+    float h = para(T(m), x + 14, y + 14, W - 28, PH_TX_BODY, 500, PH_ERR, ALIGN_LEFT, 20, 3);
+    gfx_rrect(x, y, W, h + 28, 12, WHITE_A(14));
+    para(T(m), x + 14, y + 14, W - 28, PH_TX_BODY, 500, PH_ERR, ALIGN_LEFT, 20, 3);
+    y += h + 28 + 10;
+    ph_button(T("Try again"), x, y, W, 52, 0, ph_retry, 0, 0);
+    y += 52 + 16;
+  } else if (!L.qrOk) {
+    ph_button(T("Getting a sign-in code…"), x, y, W, 52, 2, NULL, 0, 0);
+    y += 52 + 10;
   } else {
-    text_draw(L.stat[0] ? L.stat : T("Getting a sign-in code…"), SB_W / 2, y + 14, PH_TX_SMALL + 1, 600, PH_TXT2, 0, W,
-              ALIGN_CENTER);
-    y += 44;
+    ph_button(T("Continue in browser"), x, y, W, 52, 0, login_browser, 0, 0);
+    y += 52 + 10;
+    y += para(T(L.opened ? "Waiting for your approval…"
+                         : "A secure page opens here. Approve there and Origin goes on by itself."),
+              x, y, W, PH_TX_SMALL + 1, 500, PH_TXT2, ALIGN_CENTER, 18, 3) +
+         6;
+    /* a code for another device, folded away until asked for */
+    float ry = y;
+    int pr = touch_pressed(NULL, ph_other, 0, 0);
+    text_draw(T("Approve from another device"), x + 4, ry + 24 - text_line_height(PH_TX_BODY) / 2.0f, PH_TX_BODY, 600,
+              pr ? PH_TXT2 : PH_TXT, 0, W - 40, ALIGN_LEFT);
+    icon_draw_rot("ph_down", x + W - 24, ry + 14, 20, PH_TXT2, L.otherOpen ? 180 : 0);
+    hit_act(x, ry, W, 48, ph_other, 0, 0);
+    y += 48;
+    if (L.otherOpen) {
+      qr_draw(L.link, SB_W / 2 - 80, y + 4, 160, 12, 8);
+      y += 4 + 160 + 10;
+      text_draw(L.code, SB_W / 2 + 2, y, 22, 800, PH_TXT, 4, W, ALIGN_CENTER);
+      y += text_line_height(22) + 6;
+      y += para(T("Scan this code with another device's camera, or open the link there and enter the code."), x, y, W,
+                PH_TX_SMALL + 1, 500, PH_TXT2, ALIGN_CENTER, 18, 3) +
+           8;
+    }
   }
-  gfx_rect(x, y + 10, W / 2 - 24, 1, WHITE_A(40));
-  gfx_rect(x + W / 2 + 24, y + 10, W / 2 - 24, 1, WHITE_A(40));
-  text_draw(T("or"), SB_W / 2, y + 10 - text_line_height(PH_TX_SMALL) / 2.0f, PH_TX_SMALL, 600, PH_TXT2, 0, 0,
+  gfx_rect(x, y + 12, W / 2 - 24, 1, WHITE_A(40));
+  gfx_rect(x + W / 2 + 24, y + 12, W / 2 - 24, 1, WHITE_A(40));
+  text_draw(T("or"), SB_W / 2, y + 12 - text_line_height(PH_TX_SMALL) / 2.0f, PH_TX_SMALL, 600, PH_TXT2, 0, 0,
             ALIGN_CENTER);
+  y += 28;
+  ph_button(T("Use email and password"), x, y, W, 52, 1, ph_stage, ST_EMAIL, 0);
+  float b, t, l, r;
+  form_safe(&t, &b, &l, &r);
+  float ly = SB_H - b - PH_TOUCH - 8;
+  if (ly > y + 52 + 8)
+    ph_link(T("What do I need?"), SB_W / 2, ly, W, ph_sheet, 1, 0, PH_TXT2);
+}
+/* email and password; the keyboard may cover the lower part of the page, which then moves up by as much as it must */
+static void draw_email(float top, float shift) {
+  float W = col_w(), x = (SB_W - W) / 2, y = top + 8 - shift;
+  int pr = touch_pressed(NULL, ph_stage, ST_WAYS, 0);
+  icon_draw("ph_back", x - 6, y + 10, 24, pr ? PH_TXT2 : PH_TXT);
+  text_draw(T("Other ways to sign in"), x + 22, y + 22 - text_line_height(PH_TX_BODY) / 2.0f, PH_TX_BODY, 600,
+            pr ? PH_TXT2 : PH_TXT, 0, W - 30, ALIGN_LEFT);
+  hit_act(x - 8, y, W, 44, ph_stage, ST_WAYS, 0);
+  y += 52;
+  text_draw(T("Sign in with email"), x, y, PH_TX_H1 + 2, 800, PH_TXT, -0.4f, W, ALIGN_LEFT);
+  y += text_line_height(PH_TX_H1 + 2) + 2;
+  text_draw(T(L.svc ? "Your Nuvio account" : "Your Stremio account"), x, y, PH_TX_BODY + 1, 500, PH_TXT2, 0, W,
+            ALIGN_LEFT);
   y += 34;
-  ph_input(x, y, W, 0, T("Email"), L.email, 0);
-  y += 60;
-  ph_input(x, y, W, 1, T("Password"), L.pass, 1);
-  y += 64;
-  {
-    int pr = touch_pressed(NULL, ph_signin, 0, 0);
-    gfx_rrect(x, y, W, 50, 12, pr ? col_alpha(ACC | 0xff000000u, 0.7f) : ACC | 0xff000000u);
-    text_draw(T("Sign in"), SB_W / 2, y + 25 - text_line_height(PH_TX_BODY + 1) / 2.0f, PH_TX_BODY + 1, 700,
-              ACC_FG | 0xff000000u, 0, W, ALIGN_CENTER);
-    hit_act(x, y, W, 50, ph_signin, 0, 0);
-    y += 62;
+  ph_input(x, y, W, 0, T("Email"), L.email, PF_EMAIL, PF_NEXT, 0);
+  y += 56;
+  if (L.errKind == ER_NO_EMAIL || L.errKind == ER_BAD_EMAIL) {
+    text_draw(T(L.errKind == ER_NO_EMAIL ? "Enter your email" : "That does not look like an email address"), x + 4, y,
+              PH_TX_SMALL + 1, 600, PH_ERR, 0, W, ALIGN_LEFT);
+    y += 20;
   }
-  if (L.err[0])
-    text_draw_wrapped(L.err, SB_W / 2, y, W, 3, PH_TX_SMALL + 1, 600, RGB(0xff, 0x8a, 0x8a), 0, ALIGN_CENTER, 18);
+  y += 6;
+  ph_input(x, y, W, 1, T("Password"), L.pass, PF_PASSWORD, PF_GO, 48);
+  {
+    int pe = touch_pressed(NULL, ph_eye, 0, 0);
+    icon_draw(L.showPass ? "eyeOff" : "eye", x + W - 38, y + 14, 24, pe ? PH_TXT : PH_TXT2);
+    hit_act(x + W - 52, y, 52, 52, ph_eye, 0, 0);
+  }
+  y += 56;
+  {
+    const char *m = NULL;
+    switch (L.errKind) {
+    case ER_NO_PASS:
+      m = "Enter your password";
+      break;
+    case ER_CREDENTIALS:
+      m = "Wrong email or password. Check them and try again.";
+      break;
+    case ER_NET:
+      m = "No connection. Check your internet and try again.";
+      break;
+    case ER_OTHER:
+      m = L.err[0] ? L.err : "Sign-in failed";
+      break;
+    }
+    if (m)
+      y += para(T(m), x + 4, y, W - 8, PH_TX_SMALL + 1, 600, PH_ERR, ALIGN_LEFT, 18, 3) + 2;
+  }
+  y += 12;
+  const char *bl = L.busy ? "Signing in…" : L.errKind == ER_NET || L.errKind == ER_OTHER ? "Try again" : "Sign in";
+  ph_button(T(bl), x, y, W, 52, L.busy ? 2 : 0, ph_signin, 0, 0);
+  y += 52 + 6;
+  if (!L.svc)
+    ph_link(T("Forgot your password?"), SB_W / 2, y, W, ph_open, 1, 0, PH_TXT2);
+}
+/* the sheet that says what is needed: an account, and addons */
+static void draw_sheet(void) {
+  float k = L.sheetK;
+  if (k < 0.004f)
+    return;
+  float W = col_w(), x = (SB_W - W) / 2, b, t, l, r;
+  form_safe(&t, &b, &l, &r);
+  hit_act(0, 0, SB_W, SB_H, ph_sheet, 0, 0);
+  gfx_rect(0, 0, SB_W, SB_H, BLACK_A((int)(150 * k)));
+  const char *h1 = "An account",
+             *p1 = "Origin signs in to the Stremio or Nuvio account you already have. It cannot create "
+                   "one for you.",
+             *h2 = "Addons",
+             *p2 = "Titles come from the addons in your account. Origin has none of its own and hosts nothing, so "
+                   "without addons it stays empty.";
+  float hh = 26 + 24 + 16 + 24 + para("", 0, 0, W, 1, 1, 0, 0, 1, 1) * 0;
+  int n1 = text_wrap_count(T(p1), W - 44, 4, PH_TX_BODY + 1, 500, 0),
+      n2 = text_wrap_count(T(p2), W - 44, 5, PH_TX_BODY + 1, 500, 0);
+  hh += 22 + n1 * 21 + 18 + 22 + n2 * 21 + 22 + 52 + 8 + 52 + 16 + b;
+  float sy = SB_H - hh * k;
+  hit_shield(0, sy, SB_W, hh + 60);
+  gfx_rrect(0, sy, SB_W, hh + 60, 22, PH_SURF);
+  gfx_rrect(SB_W / 2 - 18, sy + 8, 36, 4, 2, WHITE_A(60));
+  float y = sy + 26;
+  text_draw(T("What you need"), x, y, 20, 800, PH_TXT, -0.2f, W, ALIGN_LEFT);
+  y += 38;
+  const char *hs[2] = { h1, h2 }, *ps[2] = { p1, p2 };
+  for (int i = 0; i < 2; i++) {
+    gfx_rrect(x, y + 1, 28, 28, 14, col_alpha(ACC | 0xff000000u, 0.25f));
+    char num[4];
+    snprintf(num, sizeof num, "%d", i + 1);
+    text_draw(num, x + 14, y + 15 - text_line_height(PH_TX_BODY) / 2.0f, PH_TX_BODY, 800, ACC | 0xff000000u, 0, 0,
+              ALIGN_CENTER);
+    text_draw(T(hs[i]), x + 44, y + 2, PH_TX_BODY + 2, 700, PH_TXT, 0, W - 44, ALIGN_LEFT);
+    y += 24 + para(T(ps[i]), x + 44, y + 24, W - 44, PH_TX_BODY + 1, 500, PH_TXT2, ALIGN_LEFT, 21, 5) + 18;
+  }
+  y += 4;
+  ph_button(T(L.svc ? "Create a Nuvio account" : "Create a Stremio account"), x, y, W, 52, 1, ph_open, 0, 0);
+  y += 60;
+  ph_button(T("Got it"), x, y, W, 52, 0, ph_sheet, 0, 0);
+}
+static void draw_phone(void) {
+  login_backdrop_draw();
+  float top = phone_top_inset();
+  hit_act(0, 0, SB_W, SB_H, ph_bg, 0, 0); /* below everything: a tap on empty page closes the keyboard */
+  if (L.done || L.loadingProfiles) {
+    draw_wordmark(SB_H * 0.08f, 34);
+    text_draw(T(L.done ? "Signing in…" : "Loading profiles…"), SB_W / 2, SB_H * 0.08f + 96, PH_TX_ROW, 600, PH_TXT2, 0,
+              col_w(), ALIGN_CENTER);
+    L.shown = 0;
+    fields_trim();
+    return;
+  }
+  if (L.stage == ST_INTRO && !L.adding)
+    draw_intro(top);
+  else if (L.stage == ST_EMAIL) {
+    /* the page moves up only as far as the button needs, and never past the email's top */
+    float shift = 0, kb = L.kbS;
+    if (kb > 1) {
+      float need = top + 8 + 52 + 34 + 56 + 56 + 12 + 52 + 12 + 40 - (SB_H - kb), keep = 52 + 8;
+      shift = need > 0 ? (need < keep ? need : keep) : 0;
+    }
+    draw_email(top, shift);
+  } else
+    draw_ways(top);
+  if (L.stage != ST_EMAIL)
+    L.shown = 0;
+  fields_trim();
+  draw_sheet();
 }
 static void draw(void) {
   if (form_touch()) {
