@@ -31,23 +31,16 @@ The Samsung Tizen build adds:
   github.com/iqui27/nuvio-native-legacy, copyright its authors, GPL-3.0, modified.
 - SDL 2.30.12 (sdl2-zlib.txt) and zlib 1.3.1 (zlib-zlib.txt), built by tools/build-tizen-deps.sh and linked into
   libstremioorigin.so. The torrent engine above is built for ARMv7 soft-float and shipped as libsbengine.so.
-The macOS build adds (tools/macos/build-deps.sh fetches and pins them; they are not in third_party/):
-- SDL 2.32.10 (sdl2-zlib.txt): SDL2.framework, unmodified, as SDL releases it.
-- libmpv.dylib with FFmpeg and the libraries it loads: mpv 0.36.0, unmodified, as built by
-  github.com/media-kit/libmpv-darwin-build (release v0.7.3, "video-full"); LGPL-2.1 or later as built
-  (ffmpeg-LGPL-2.1.txt). Sources: mpv-macos-SOURCE.txt.
-- libsbengine.dylib: the torrent engine above, built for macOS, with OpenSSL 3 (Apache-2.0, the same text as
+The macOS, iOS and tvOS builds add (tools/macos/build-deps.sh and tools/apple/build-deps.sh fetch and pin them; they are
+not in third_party/):
+- SDL 2.32.10 (sdl2-zlib.txt): on macOS SDL2.framework, unmodified, as SDL releases it; on iOS and tvOS linked into the app,
+  modified by tools/apple/sdl-uiscene.patch (the UIScene life cycle iOS 26 asks for).
+- libmpv.dylib: mpv 0.41.0 and FFmpeg n9.0.2, with libass, libplacebo, MoltenVK and the others they need, linked into one
+  library by tools/apple/mpvkit.sh from the unmodified static libraries of github.com/mpvkit/MPVKit (release 1.1.0-n9.0.2,
+  the LGPL build); LGPL 2.1 or later for mpv, LGPL 3 or later for FFmpeg (ffmpeg-LGPL-2.1.txt, LGPL-3.0.txt). Sources:
+  mpv-apple-SOURCE.txt.
+- libsbengine.dylib (macOS): the torrent engine above, built for macOS, with OpenSSL 3 (Apache-2.0, the same text as
   mbedtls-Apache-2.0.txt) linked in.
-The iOS and tvOS builds add (tools/apple/build-deps.sh fetches and pins them; they are not in third_party/):
-- SDL 2.32.10 (sdl2-zlib.txt), modified by tools/apple/sdl-uiscene.patch (the UIScene life cycle iOS 26 asks for), linked
-  into the app.
-- OpenSSL 3.5.9 (Apache-2.0, the same text as mbedtls-Apache-2.0.txt) and curl 8.11.0 (curl-MIT-like.txt), linked into
-  the app.
-- On iOS, libmpv.dylib with FFmpeg and the libraries it loads: mpv 0.36.0, unmodified, as built by
-  github.com/media-kit/libmpv-darwin-build (release v0.7.3, "video-full"); LGPL-2.1 or later as built
-  (ffmpeg-LGPL-2.1.txt). Sources: mpv-ios-SOURCE.txt.
-- On tvOS, libmpv.dylib: mpv 0.41.0 and FFmpeg n9.0.2, with libass, libplacebo, MoltenVK and the others they need, linked
-  into one library by tools/apple/build-deps.sh from the unmodified static libraries of github.com/mpvkit/MPVKit (release
-  1.1.0-n9.0.2, the LGPL build); LGPL 2.1 or later for mpv, LGPL 3 or later for FFmpeg (ffmpeg-LGPL-2.1.txt,
-  LGPL-3.0.txt). Sources: mpv-tvos-SOURCE.txt.
+- OpenSSL 3.5.9 (Apache-2.0, the same text as mbedtls-Apache-2.0.txt) and curl 8.11.0 (curl-MIT-like.txt), linked into the
+  iOS and tvOS apps.
 The app itself is GPL-3.0.
