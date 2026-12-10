@@ -47,7 +47,7 @@ Get the file for your device from [the latest release](https://github.com/better
 | Fire TV sticks, older boxes | `_android-armv7.apk` | Android 7.0 or later |
 | Android phones and tablets (beta) | `_android-phone-beta.apk` | Android 7.0 or later |
 | Windows PC | `_windows_setup.exe`, or `_windows_portable.zip` | Windows 10 or 11, 64-bit |
-| Mac (beta) | `_macos-arm64.dmg` | Apple Silicon (M1 or newer), macOS 11 or later |
+| Mac (beta) | `_macos-arm64.dmg` | Apple Silicon (M1 or newer), macOS 12 or later |
 | Samsung TV (preview, not yet run on a Samsung TV) | `_tizen-beta.tpk` | Tizen 4 or later |
 
 `_android.apk` holds both Android CPU types and works on any of them.
@@ -182,7 +182,7 @@ Recommendations need your own free [TMDB](https://www.themoviedb.org/settings/ap
 | Android TV | Google TV emulator (Android 14), and the 32-bit build through Android's ARM translation. Not yet on a real TV box or Fire TV stick |
 | Android phones | Emulators and one tablet |
 | Windows | One PC (Windows 11, NVIDIA RTX 5080, 4K at 240 Hz) and Windows' software renderer. Not yet on Intel or AMD graphics |
-| Mac | One MacBook Air (M1, 8 GB, macOS 26). Not yet on macOS 11 to 15 |
+| Mac | One MacBook Air (M1, 8 GB, macOS 26). Not yet on macOS 12 to 15 |
 | Samsung | Not run on a Samsung TV yet |
 
 Reports are welcome, with your device and system version: [Issues](https://github.com/betterstremio/origin/issues).

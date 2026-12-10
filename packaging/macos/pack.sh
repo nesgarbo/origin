@@ -1,5 +1,5 @@
 #!/bin/bash
-# packaging/macos/pack.sh [--clean]: Origin for macOS (Apple Silicon, macOS 11 or later) compiled, then in OUT (default
+# packaging/macos/pack.sh [--clean]: Origin for macOS (Apple Silicon, macOS 12 or later) compiled, then in OUT (default
 # dist/):
 #   <appid>_<version>_macos-arm64.dmg (+ .sha256)   Origin.app to drag to Applications; the app's updater looks for it
 #                                                    (SB_PKG_KIND)

@@ -86,7 +86,7 @@ TCX=()   # (empty arrays below are written ${A[@]+"${A[@]}"}: macOS's bash 3.2 c
 printf '#!/bin/sh\nexec "%s" cc %s "$@"\n' "$ZIG" "$ZT" > "$TC/cc"; printf '#!/bin/sh\nexec "%s" c++ %s "$@"\n' "$ZIG" "$ZT" > "$TC/c++"
 printf '#!/bin/sh\nexec "%s" ar "$@"\n' "$ZIG" > "$TC/ar"; printf '#!/bin/sh\nexec "%s" ranlib "$@"\n' "$ZIG" > "$TC/ranlib"
 if [ "$TARGET" = mac ]; then   # Apple's compiler: the macOS SDK's frameworks, and the macOS package's oldest system (not this Mac's)
-  printf '#!/bin/sh\nexec clang -arch arm64 -mmacosx-version-min=11.0 "$@"\n' > "$TC/cc"; printf '#!/bin/sh\nexec clang++ -arch arm64 -mmacosx-version-min=11.0 "$@"\n' > "$TC/c++"
+  printf '#!/bin/sh\nexec clang -arch arm64 -mmacosx-version-min=12.0 "$@"\n' > "$TC/cc"; printf '#!/bin/sh\nexec clang++ -arch arm64 -mmacosx-version-min=12.0 "$@"\n' > "$TC/c++"
   printf '#!/bin/sh\nexec ar "$@"\n' > "$TC/ar"; printf '#!/bin/sh\nexec ranlib "$@"\n' > "$TC/ranlib"
 fi
 chmod 755 "$TC/cc" "$TC/c++" "$TC/ar" "$TC/ranlib"

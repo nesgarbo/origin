@@ -16,9 +16,9 @@ tools/windows/build-deps.sh                    # Windows: SDL2, curl with Schann
 tools/build-engine.sh windows                  # the P2P engine as libsbengine.dll
 tools/build.sh windows                         # Origin.exe (mingw-w64)
 packaging/windows/pack.sh                      # the Windows setup (NSIS) and portable zip
-tools/macos/build-deps.sh                      # macOS, on a Mac: SDL2.framework, libmpv, OpenSSL for the engine
+tools/macos/build-deps.sh                      # macOS, on a Mac: SDL2.framework, libmpv (MPVKit's, one dylib; about 330 MB fetched, kept in ~/ibuild/src), OpenSSL for the engine
 tools/build-engine.sh mac                      # the P2P engine as libsbengine.dylib
-tools/build.sh macos                           # the Origin binary (Apple Silicon, macOS 11 or later)
+tools/build.sh macos                           # the Origin binary (Apple Silicon, macOS 12 or later)
 packaging/macos/pack.sh                        # Origin.app in a DMG, signed ad hoc
 
 tools/apple/build-deps.sh                        # iOS, on a Mac: SDL2 (with UIKit scenes), libmpv, OpenSSL, curl; device and simulator
@@ -26,7 +26,7 @@ tools/build.sh ios                             # the Origin binary (iOS 15 or la
 packaging/ios/pack.sh                          # the IPA to sideload (unsigned: AltStore, SideStore or Sideloadly sign it)
 IOS_SLICE=simulator packaging/ios/pack.sh      # Origin.app for xcrun simctl install
 
-tools/apple/build-deps.sh tvos                 # tvOS, on a Mac: the same libraries; libmpv is MPVKit's, linked into one dylib (about 400 MB fetched)
+tools/apple/build-deps.sh tvos                 # tvOS, on a Mac: the same libraries and the same MPVKit archives as the others
 tools/build.sh tvos                            # the Origin binary (tvOS 15 or later; TVOS_SLICE=simulator for Xcode's simulator)
 packaging/tvos/pack.sh                         # the IPA for an Apple TV (sign it with your own Apple ID)
 

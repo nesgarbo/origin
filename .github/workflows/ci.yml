@@ -43,8 +43,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/mbuild
-          key: mbuild-${{ runner.os }}-${{ hashFiles('tools/macos/build-deps.sh') }}
-      - name: Libraries (SDL2.framework, libmpv, OpenSSL 3.5)
+          key: mbuild-${{ runner.os }}-${{ hashFiles('tools/macos/build-deps.sh', 'tools/apple/mpvkit.sh') }}
+      - name: Libraries (SDL2.framework, libmpv from MPVKit, OpenSSL 3.5)
         run: bash tools/macos/build-deps.sh
       - name: Origin.app in a DMG (no P2P engine)
         run: OUT="$RUNNER_TEMP/dist" bash packaging/macos/pack.sh --clean
@@ -61,8 +61,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/ibuild
-          key: ibuild-${{ runner.os }}-${{ hashFiles('tools/apple/build-deps.sh', 'tools/apple/sdl-uiscene.patch') }}
-      - name: Libraries (SDL2 with scenes, libmpv, OpenSSL 3.5, curl), for a phone and the simulator
+          key: ibuild-${{ runner.os }}-${{ hashFiles('tools/apple/build-deps.sh', 'tools/apple/mpvkit.sh', 'tools/apple/sdl-uiscene.patch') }}
+      - name: Libraries (SDL2 with scenes, libmpv from MPVKit, OpenSSL 3.5, curl), for a phone and the simulator
         run: bash tools/apple/build-deps.sh ios
       - name: IPA for a phone
         run: OUT="$RUNNER_TEMP/dist" bash packaging/ios/pack.sh --clean
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/ibuild
-          key: ibuild-tv-${{ runner.os }}-${{ hashFiles('tools/apple/build-deps.sh', 'tools/apple/sdl-uiscene.patch') }}
+          key: ibuild-tv-${{ runner.os }}-${{ hashFiles('tools/apple/build-deps.sh', 'tools/apple/mpvkit.sh', 'tools/apple/sdl-uiscene.patch') }}
       - name: Libraries (SDL2 with scenes, OpenSSL 3.5, curl, libmpv from MPVKit), for an Apple TV and the simulator
         run: bash tools/apple/build-deps.sh tvos
       - name: IPA for an Apple TV

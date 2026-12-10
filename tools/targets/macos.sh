@@ -1,4 +1,4 @@
-# macOS on Apple Silicon, 11 or later: Origin, the binary in Origin.app (packaging/macos/pack.sh). Sourced by
+# macOS on Apple Silicon, 12 or later: Origin, the binary in Origin.app (packaging/macos/pack.sh). Sourced by
 # tools/build.sh. Needs tools/macos/build-deps.sh first. SDL2.framework is linked; libmpv is loaded at run time from the
 # app's Frameworks folder (video_macos.c), so only its headers are used here. curl, zlib and iconv are the system's.
 unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH CPPFLAGS LIBRARY_PATH   # (Homebrew's include paths: an empty entry in CPATH is "." and made ./VERSION shadow <version>)
@@ -6,7 +6,7 @@ CC="${HOSTCC:-clang}"; WEBPCC="$CC"; CXX="${HOSTCXX:-clang++}"; AR=ar
 PLAT=macos
 PLAT_SHARED=apple   # video_apple.c, plat_apple.c, mem_apple.c: what macOS, iOS and tvOS share
 B="$BUILD_ROOT/macos$BSUF"
-OPT="$OPT -arch arm64 -mmacosx-version-min=11.0"
+OPT="$OPT -arch arm64 -mmacosx-version-min=12.0"
 MODULES_OFF="core/usb.c core/cast.c core/castlink.c"
 webp_skip() { case "$1" in *_sse*) return 0;; esac; return 1; }
 [ -d "$MB/Frameworks/SDL2.framework" ] || { echo "no $MB/Frameworks/SDL2.framework: run tools/macos/build-deps.sh"; exit 1; }

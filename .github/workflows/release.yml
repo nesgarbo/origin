@@ -240,7 +240,7 @@ jobs:
         env:
           KEYS_ENV: ${{ inputs.release && secrets.KEYS_ENV || '' }}
         run: bash tools/ci/keys.sh
-      - name: Libraries (SDL2.framework, libmpv, OpenSSL 3.5)
+      - name: Libraries (SDL2.framework, libmpv from MPVKit, OpenSSL 3.5)
         run: bash tools/macos/build-deps.sh
       - name: P2P engine
         run: bash tools/build-engine.sh mac
