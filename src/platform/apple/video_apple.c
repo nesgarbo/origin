@@ -267,7 +267,11 @@ static void *loader(void *a) {
   opt(h, "keep-open", "yes");
   opt(h, "audio-display", "no");
   opt(h, "vo", "libmpv"); /* frames go to the render context made on the drawing thread (ready) */
-  opt(h, "hwdec", "auto-safe"); /* (VideoToolbox) */
+  /* VideoToolbox, the frames copied to memory: what mpv 0.36 chose by itself on every Apple platform. mpv 0.41's auto-safe
+     takes the zero-copy path on iOS and tvOS (the frames mapped as GL ES textures), which fails in the iOS simulator (HEVC:
+     "Mapping hardware decoded surface failed", a blue picture) and which no device has run here. A Mac's GL 2.1 context has
+     only the copy. */
+  opt(h, "hwdec", "videotoolbox-copy");
   opt(h, "gpu-shader-cache-dir", cache);
   opt(h, "tone-mapping", "bt.2390"); /* HDR shown on an SDR screen (the app reports no HDR yet) */
   /* subtitles inside the file only when the app picks one; the app draws its own */
