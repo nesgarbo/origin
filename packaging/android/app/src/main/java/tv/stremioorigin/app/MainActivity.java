@@ -505,8 +505,9 @@ public class MainActivity extends SDLActivity {
 
     /* what the screen and the decoders take, as the C side's SB_TVCAPS ("maxRes=2160,hdr=1,dv=0,av1=1,dts=0,truehd=0").
        The scan of every decoder (MediaCodecList) is slow on a TV box and ran on the main thread at each start: its answer only
-       changes with the system build, so it is kept (SharedPreferences, keyed by Build.FINGERPRINT). The screen's modes and HDR
-       types and what an HDMI receiver takes (AudioCapabilities) are read live: they change with the cable and the TV */
+       changes with the system build or with this app's own scan, so it is kept (SharedPreferences, keyed by Build.FINGERPRINT
+       and the app's versionCode). The screen's modes and HDR types and what an HDMI receiver takes (AudioCapabilities) are
+       read live: they change with the cable and the TV */
     static class Caps {
         static final class Scan { boolean dec4k, av1, dts, truehd, ac3, eac3, dvCodec; }
         static Scan scan() {
@@ -526,7 +527,8 @@ public class MainActivity extends SDLActivity {
             return r;
         }
         static Scan cachedScan(Context c) {
-            String fp = String.valueOf(Build.FINGERPRINT);
+            // the app's version too: an update that changes what the scan finds out must not read an older update's answer
+            String fp = Build.FINGERPRINT + "|" + BuildConfig.VERSION_CODE;
             android.content.SharedPreferences sp = c.getSharedPreferences("caps", Context.MODE_PRIVATE);
             String v = sp.getString("scan", null);
             if (v != null && v.length() == 7 && fp.equals(sp.getString("fingerprint", null))) {
