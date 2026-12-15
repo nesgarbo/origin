@@ -362,7 +362,7 @@ static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" },
                                    { "blue", "Blue" },
                                    { "indigo", "Indigo" },
                                    { "graphite", "Graphite" } };
-#define NCAT 14
+#define NCAT 15
 /* Preferences' and Autoplay's rows (the rows as built; prefS and autoS are the ones shown) */
 enum { PB_AUTO, PB_LANG, PB_BEST, PB_ORIG, PB_SUBS, PB_RES, PB_QUAL, PB_TYPE, PB_ONLY, PB_N };
 enum { AB_ON, AB_MODE, AB_NOLANG, AB_ORDER, AB_N };
@@ -382,6 +382,9 @@ static Setting subsS[15];
 static Setting audS[3];
 static Setting lookS[7];
 static Setting tabS[5];
+#define HOME_SET_MAX 64 /* the catalogues Home can list (core/stremio.c HOME_MAX) */
+static Setting homeS[1 + HOME_SET_MAX]; /* (Collections on Home, then a choice for each catalogue) */
+static int nhome = 1;
 static Setting langS[2];
 static Setting keyS[6]; /* (collections, TMDB key, remove it, the Nuvio key, Trakt, remove it) */
 static Setting addonS[MAX_ADDON_ROWS];
@@ -477,6 +480,29 @@ static void subs_provider_opts(void) {
     n++;
   }
   subsS[0].nopts = n + 1;
+}
+/* Home rows: whether the collections are rows of Home, and for each catalogue of the addons whether it is shown, hidden
+   or listed first (this device only). An account with Home settings of its own (Nuvio's) keeps them: no row per
+   catalogue */
+static const Opt HROW[] = { { "show", "Shown" }, { "hide", "Hidden" }, { "top", "First" } };
+static void home_opts(void) {
+  static HomeRow rows[HOME_SET_MAX];
+  int n = sb_home_rows(rows, HOME_SET_MAX);
+  set_s(&homeS[0], "homeCollections", "Collections on Home",
+        "Your lists and imported collections as rows on Home, as on the Catalogue tab", OO, 2, "false");
+  nhome = 1;
+  for (int i = 0; i < n; i++) {
+    Setting *s = &homeS[nhome++];
+    set_s(s, rows[i].key, rows[i].title, rows[i].addon, HROW, 3, "show");
+    s->raw = 1;
+  }
+}
+static int cat_of(const Setting *opts);
+static void home_refresh(void) { /* the addons changed: the catalogues Home can list */
+  home_opts();
+  int hc = cat_of(homeS);
+  if (hc >= 0)
+    cats[hc].n = nhome;
 }
 /* a switch per addon: on or off on this TV only */
 static int addon_opts(void) {
@@ -1434,6 +1460,7 @@ static void build(void) {
     s->opts = s->dyn;
     s->nopts = n;
   }
+  home_opts();
   int nl = lang_opts(), nk = keys_opts(), na = addon_opts(), nr = recs_opts();
   set_act(&acctS[0], "__logout", "Log out", S.acct);
   acctS[0].raw = 1;
@@ -1450,6 +1477,8 @@ static void build(void) {
     { "Watch", "For You", "g_spark", "Recommendations on Home, region, languages", NULL, recsS, nr, 0 },
     { "Screens", "Appearance", "set_look", "Accent colour, poster cards, card shine", "look", lookS, nlook, 0 },
     { "Screens", "Tabs", "set_tabs", "Choose which tabs to show", NULL, tabS, 5, 0 },
+    { "Screens", "Home rows", "ph_home", "Collections, and hide or list first the rows of your addons", NULL, homeS,
+      nhome, 0 },
     { "Screens", "Language", "set_lang", "The language of the app", NULL, langS, nl, 0 },
     { "Account and system", "Account", "set_acct", "Stremio or Nuvio, and your profiles", NULL, profS, nprof, 0 },
     { "Account and system", "Addons", "set_addon", "", NULL, addonS, na, 0 },
@@ -1644,6 +1673,7 @@ static void on_sync_addons(int changed, void *ud) {
       S.idx = cats[ac].n - 1;
   }
   subs_provider_opts();
+  home_refresh();
   S.dirty = 1;
 }
 static void on_logout_asked(int yes, void *ud) {
@@ -1891,12 +1921,18 @@ static void set_val(Setting *o, const char *v, int dir) {
     play_layout(); /* its volume row comes and goes with it, right under it */
   if (!strcmp(o->k, "homeLayout"))
     recs_rows_again(); /* "Card opens after" is there only with the cinematic Home */
+  if (!strncmp(o->k, "hrow_", 5) || !strcmp(o->k, "homeCollections")) {
+    board_invalidate(); /* Home's rows again (and the Shows and Movies rows that leave out Home's) */
+    board_kinds_stale();
+    return;
+  }
   if (!strncmp(o->k, "adOn_", 5)) {
     board_invalidate();
     int ac = cat_of(addonS);
     if (ac >= 0)
       cats[ac].n = addon_opts();
     subs_provider_opts();
+    home_refresh();
     return;
   } /* an addon on/off here: rows, metadata and streams follow */
   if (!strcmp(o->k, "bingeWatch"))
@@ -1939,10 +1975,10 @@ static float right_w(const Setting *o,
 #define DS_LH 32.0f
 /* the words under a row: only About's rows and the best stream's (its connection measured) keep them */
 static int keep_ds(const Setting *o) {
-  return (o >= supS && o < supS + sizeof supS / sizeof *supS) || !strcmp(o->k, "autoBest") ||
-         !strcmp(o->k, "autoBestMode") || !strcmp(o->k, "__bestLang") || !strcmp(o->k, "autoBestOrder") ||
-         !strcmp(o->k, "prefRes") || !strcmp(o->k, "prefQuality") || !strcmp(o->k, "prefStreamType") ||
-         !strcmp(o->k, "bgPreview") || !strcmp(o->k, "__tmdbKey") ||
+  return (o >= supS && o < supS + sizeof supS / sizeof *supS) || (o > homeS && o < homeS + nhome) ||
+         !strcmp(o->k, "autoBest") || !strcmp(o->k, "autoBestMode") || !strcmp(o->k, "__bestLang") ||
+         !strcmp(o->k, "autoBestOrder") || !strcmp(o->k, "prefRes") || !strcmp(o->k, "prefQuality") ||
+         !strcmp(o->k, "prefStreamType") || !strcmp(o->k, "bgPreview") || !strcmp(o->k, "__tmdbKey") ||
          !strncmp(o->k, "__tmdb", 6);
 } /* (bgPreview: its warning about rate limits has to be read; the TMDB key: how to add it) */
 static int ds_lines(const Setting *o) {
