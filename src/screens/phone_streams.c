@@ -717,14 +717,18 @@ static void draw_page(void) {
       if (g >= 0 && !S.g[g].n)
         continue;
       const char *t = g < 0 ? T("All") : S.g[g].name;
-      float w = text_width(t, PH_TX_SMALL + 1, 700, 0) + 28;
-      if (w > 200)
-        w = 200;
+      char cn[16];
+      snprintf(cn, sizeof cn, "%d", g < 0 ? found : S.g[g].n); /* how many each source gave, as on a TV's tabs */
+      float cnw = text_width(cn, PH_TX_SMALL + 1, 700, 0), w = text_width(t, PH_TX_SMALL + 1, 700, 0) + 28 + 5 + cnw;
+      if (w > 240)
+        w = 240;
       if (cx + w > x0 && cx < x0 + cw) {
         int on = S.filter == g, p = touch_pressed(NULL, chip_act, g, 0);
         gfx_rrect(cx, y, w, 36, 18, on ? WHITE_A(255) : p ? WHITE_A(50) : WHITE_A(22));
-        text_draw(t, cx + w / 2, y + 18 - text_line_height(PH_TX_SMALL + 1) / 2.0f, PH_TX_SMALL + 1, 700,
-                  on ? RGB(18, 18, 20) : PH_TXT, 0, w - 16, ALIGN_CENTER);
+        float ty = y + 18 - text_line_height(PH_TX_SMALL + 1) / 2.0f, tx = cx + 14, room = w - 28 - 5 - cnw;
+        uint32_t fg = on ? RGB(18, 18, 20) : PH_TXT;
+        float tw = text_draw(t, tx, ty, PH_TX_SMALL + 1, 700, fg, 0, room, ALIGN_LEFT);
+        text_draw(cn, tx + tw + 5, ty, PH_TX_SMALL + 1, 700, col_alpha(fg, 0.6f), 0, 0, ALIGN_LEFT);
         hit_act(cx, y - 4, w, 44, chip_act, g, 0);
       }
       cx += w + 8;
