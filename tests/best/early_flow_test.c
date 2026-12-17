@@ -279,7 +279,7 @@ int main(void) {
   on_done(1, (void *)(uintptr_t)1);
   assert(calls == 1 && listed == 0 && !strcmp(lastTitle, "Movie 1080p WEB-DL 4 GB English"));
 
-  /* "Wait for all addons" (the default): a pick that is ideal is still not made early; the stream of a slower addon
+  /* "Wait for all addons" on (it ships off): a pick that is ideal is still not made early; the stream of a slower addon
      takes part, and a slow one is waited for only until the 12 s */
   start("100");
   F.waitAll = 1;
