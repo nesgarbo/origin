@@ -966,19 +966,20 @@ static int fits_line(const BestRate *r) {
   return r->need * (is_p2p(r->s) || !r->sized ? FIT_GUESS : FIT_DIRECT) <= r->cap;
 }
 /* Picture mode: a stream the line should carry (fits_line) first; then the preferences (pref_cmp: an unticked source
-   type last, a P2P stream first when P2P is preferred), the highest resolution (never above the panel's or the
+   type last, the kinds in the chosen order), the highest resolution (never above the panel's or the
    ceiling set), sound that plays here, and the score. When neither fits, the same preferences, resolution and sound,
    then the lighter one (the lower average bitrate), then the score. Ties keep the addon order. */
 /* the preferences' place in the ranking, right after "fits the line": a source type the user unticked loses (1 the
-   candidate wins, -1 loses, 0 level); with p2p set (and p2pFirst) a P2P stream beats a direct one. Defaults: 0 */
-static int pref_cmp(const BestRate *a, const BestRate *b, const BestOrder *ord, int p2pFirst) {
+   candidate wins, -1 loses, 0 level); with kindFirst set (and a kind order chosen) the kind ranks before the resolution
+   (Debrid, Direct, P2P in the user's order). Defaults: 0 */
+static int pref_cmp(const BestRate *a, const BestRate *b, const BestOrder *ord, int kindFirst) {
   unsigned m = qmask_of(ord);
   if (m != 15u) {
     int qa = qok_of(a, m), qb = qok_of(b, m);
     if (qa != qb)
       return qa > qb ? 1 : -1;
   }
-  if (p2pFirst && stype_first(ord)) {
+  if (kindFirst && stype_first(ord)) { /* the picture ranking: the kind before the resolution */
     int ka = kind_rank(ord, a->s), kb = kind_rank(ord, b->s);
     if (ka != kb)
       return ka > kb ? 1 : -1;
