@@ -435,7 +435,9 @@ static void home_say(HomeSay *h, int at) {
   h->rules = js_bool(h->own, "own", 0) ? NULL : h->names;
   h->only[0] = 0;
   const char *want = homerows_addon(h->own);
-  if (!h->rules && *want)
+  if (!h->rules && !strcmp(want, HOME_NO_ADDON))
+    copy_str(h->only, sizeof h->only, want);
+  else if (!h->rules && *want)
     cJSON_ArrayForEach(ad, sb_addons()) {
       char id[LIVE_ID_MAX];
       sb_live_addon_id(ad, id, sizeof id);
@@ -584,6 +586,16 @@ static void rows_one(CatRef *ref, void *ud) {
   home_takes(&w->say, ref); /* (for its title) */
   row_of(ref, o);
   o->hidden = home_hides(&w->say, o->id);
+}
+int sb_home_row_hidden(int at, const char *id) {
+  HomeSay h;
+  home_say(&h, at);
+  return !h.rules && homerows_has(h.own, "hide", id) >= 0;
+}
+int sb_home_row_place(int at, const char *id) {
+  HomeSay h;
+  home_say(&h, at);
+  return h.rules ? -1 : homerows_has(h.own, "order", id);
 }
 int sb_home_from(void) {
   HomeSay h;

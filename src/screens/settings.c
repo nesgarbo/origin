@@ -2,6 +2,8 @@
    the end), the focused category's settings on a see-through panel beside them; one accent highlight glides from
    row to row; switches flip with OK, choices drill in (the settings slide out to the left, the choices come in
    from the right); the accent blobs drift behind (app.c, shared with Search); a key-hint bar at the bottom. */
+#include "core/colrows.h"
+#include "core/colstore.h"
 #include "core/partyapp.h"
 #include "core/a11y.h"
 #include "core/seekpreview.h"
@@ -525,7 +527,8 @@ static Setting tabS[8]; /* (after the six switches: what a channel opens, not on
                           two addons or more) */
 static int ntabs = 6;
 #define HOME_ADDON_MAX 64 /* the addons with catalogues Home rows lists */
-static Setting homeS[4 + HOME_ADDON_MAX]; /* (whose rows, the collections, the addon, the order; then each addon) */
+static Setting homeS[4 + HOME_ADDON_MAX]; /* (whose rows, the collections, the addon, the order; then the collections'
+                                             ticks and each addon's) */
 static Setting catalogueS[2 + HOME_ADDON_MAX]; /* (the same of the Catalogue tab: the addon, the order; then each) */
 static Setting searchS[2]; /* where the results come from (with two sources or more), and their language */
 static Setting langS[2];
@@ -690,7 +693,7 @@ typedef struct {
   int n;
   HomeRow cat[HOME_CAT_MAX], ord[HOME_ORD_MAX];
   int catN, ordN, from;
-  unsigned gen, serial;
+  unsigned gen, serial, cols;
 } RowsPage;
 static RowsPage rowsPg[2] = { { ROWS_HOME, "homeAddon", "homeOrder", "homeOf_", "Put Home's rows in the order you want",
                                 .s = homeS, .n = 1 },
@@ -715,10 +718,16 @@ static RowsPage *rows_ticks_row(const Setting *o) {
 }
 static void rows_read(RowsPage *p) {
   static HomeRow now[HOME_CAT_MAX], ord[HOME_ORD_MAX];
-  if (p->gen && p->serial == store_serial())
+  static ColRow cols[COLROWS_MAX];
+  if (p->gen && p->serial == store_serial() && p->cols == colstore_gen())
     return;
+  colrows_check(p->at);
   p->serial = store_serial();
-  int n = sb_home_rows(p->at, now, HOME_CAT_MAX), no = sb_home_order(p->at, ord, HOME_ORD_MAX), f = sb_home_from();
+  p->cols = colstore_gen();
+  int n = colrows(p->at, cols, COLROWS_MAX), no = colrows_order(p->at, ord, HOME_ORD_MAX), f = sb_home_from();
+  for (int i = 0; i < n; i++)
+    colrow_home(&cols[i], &now[i]);
+  n += sb_home_rows(p->at, now + n, HOME_CAT_MAX - n);
   if (p->gen && f == p->from && n == p->catN && no == p->ordN && !memcmp(now, p->cat, (size_t)n * sizeof *now) &&
       !memcmp(ord, p->ord, (size_t)no * sizeof *ord))
     return;
@@ -732,11 +741,11 @@ static void rows_read(RowsPage *p) {
 static const Opt HFROM[] = { { "account", "Nuvio" }, { "here", "This device" } };
 static const Opt HMORE[] = { { "", "" } }; /* (a row that opens a page: its words are val_text's) */
 static void rows_opts(RowsPage *p) {
-  static Opt from[2][1 + HOME_ADDON_MAX];
+  static Opt from[2][2 + HOME_ADDON_MAX];
   static char ids[2][HOME_ADDON_MAX][LIVE_ID_MAX], names[2][HOME_ADDON_MAX][96];
   Opt *fr = from[p->at];
   char (*id)[LIVE_ID_MAX] = ids[p->at], (*nm)[96] = names[p->at];
-  int na = 0;
+  int na = 0, nf = 0, hasCols = 0;
   rows_read(p);
   p->n = 0;
   if (p->at == ROWS_HOME) {
@@ -758,16 +767,21 @@ static void rows_opts(RowsPage *p) {
       continue;
     snprintf(id[na], sizeof id[na], "%s", p->cat[i].addonId);
     snprintf(nm[na], sizeof nm[na], "%s", p->cat[i].addon);
-    fr[na + 1] = (Opt){ id[na], nm[na] };
+    if (!strcmp(id[na], COLROWS_ADDON))
+      hasCols = 1; /* (the collections: a page of ticks like an addon's, not one to take catalogues from) */
+    else
+      fr[++nf] = (Opt){ id[na], nm[na] };
     na++;
   }
-  if (na > 1)
-    set_s(&p->s[p->n++], p->addon, "Catalogues from", "The rows of every addon, or only one addon's", fr, na + 1, "");
+  if (hasCols && nf)
+    fr[++nf] = (Opt){ HOME_NO_ADDON, "None, only the collections" };
+  if (nf > 1)
+    set_s(&p->s[p->n++], p->addon, "Catalogues from", "The rows of every addon, or only one addon's", fr, nf + 1, "");
   if (p->ordN > 1)
     set_s(&p->s[p->n++], p->order, "Order of the rows", p->orderSays, HMORE, 1, "");
   const char *only = sb_home_addon(p->at);
   for (int i = 0; i < na; i++) {
-    if (*only && strcmp(only, id[i]))
+    if (*only && strcmp(only, id[i]) && strcmp(id[i], COLROWS_ADDON))
       continue;
     Setting *s = &p->s[p->n++];
     char k[sizeof s->k];
@@ -2907,6 +2921,7 @@ static void set_val(Setting *o, const char *v, int dir) {
     search_forget(); /* the titles found so far are in the other language */
   if (!strcmp(o->k, "homeCollections")) {
     rows_changed(&rowsPg[ROWS_HOME]);
+    rows_refresh(); /* (their ticks and places come or go) */
     return;
   }
   if (!strncmp(o->k, "adOn_", 5)) {

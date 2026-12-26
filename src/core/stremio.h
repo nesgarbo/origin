@@ -90,6 +90,11 @@ void sb_home_order_set(int at, const HomeRow *l,
                        int n); /* n 0: the addons' order again. One it does not name goes last */
 const char *sb_home_addon(int at); /* the one addon it takes its catalogues from, or "" for all */
 void sb_home_addon_set(int at, const char *addonId);
+#define HOME_NO_ADDON "none" /* sb_home_addon: no catalogue at all, only the collections */
+/* what the viewer chose for any row of that page by its id, a collection's (core/colrows.h) too: hidden, and its place
+   in their order (-1: none). Nothing while the account rules */
+int sb_home_row_hidden(int at, const char *id);
+int sb_home_row_place(int at, const char *id);
 int sb_pinned_defs(CatalogDef *out, int max); /* the catalogs that always head Home, when their addon is installed */
 int sb_home_defs(CatalogDef *out, int max); /* the first 8: every row is asked at once */
 int sb_home_defs_all(CatalogDef *out, int max); /* all of them, up to max: the rows are asked as the focus nears */

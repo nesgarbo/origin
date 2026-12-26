@@ -2,12 +2,16 @@
 #include "core/stremio.h"
 #include "core/iptv_lists.h"
 #include "core/addons.h"
+#include "core/colrows.h"
+#include "core/colstore.h"
+#include "core/json.h"
+#include "core/saved_collections.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
 static cJSON *addons;
-static int disabled, nuvio;
+static int disabled, nuvio, homeCols;
 static CatalogDef rows[64];
 static char prio[4096]; /* Settings > Autoplay > Addon priority, as stored */
 static const char *hideKey, *topKey; /* Settings > Home rows: the catalogues set Hidden and First */
@@ -42,6 +46,8 @@ const char *store_get(const char *key, const char *fallback) {
     return nuvio ? "nuvio" : fallback;
   if (!strcmp(key, "liveAddon"))
     return "live";
+  if (!strcmp(key, "homeCollections"))
+    return homeCols ? "true" : fallback;
   if (!strcmp(key, "adOn_live") && disabled)
     return "false";
   if (hideKey && !strcmp(key, hideKey))
@@ -153,6 +159,83 @@ static void home_rows(void) {
   /* with no order chosen, hiding one does not fix the places of the rest */
   sb_home_hide(ROWS_HOME, &hr[1], 1, 1);
   assert(!cJSON_GetObjectItem(homeRows, "order"));
+  home_reset();
+}
+/* the collections among those rows: one list of the viewer's, two imported (the second pinned to the top) */
+static cJSON *lists;
+static ColFolder tile;
+static Collection imported[2] = { { .id = "a", .title = "Studios", .folders = &tile, .nfolders = 1 },
+                                  { .id = "b", .title = "Moods", .folders = &tile, .nfolders = 1, .pinTop = 1 } };
+static ColSet set = { imported, 0 };
+const ColSet *colstore(void) {
+  return &set;
+}
+const cJSON *saved_collections(void) {
+  return lists;
+}
+const char *saved_collection_name(const cJSON *collection) {
+  return js_str(collection, "name", "");
+}
+static void order_is(int at, const char *want) {
+  static HomeRow o[16], cat[8];
+  static const char *const files[] = { "coun", "film", "spor", "news" }; /* (the addon's catalogues, in its order) */
+  char got[300] = "";
+  int n = colrows_order(at, o, 16);
+  assert(sb_home_rows(at, cat, 8) == 4);
+  for (int i = 0; i < n; i++) {
+    const char *nm = o[i].title;
+    for (int k = 0; k < 4; k++)
+      if (!strcmp(o[i].id, cat[k].id))
+        nm = files[k];
+    snprintf(got + strlen(got), sizeof got - strlen(got), "%s%.4s", i ? " " : "", nm);
+  }
+  if (strcmp(got, want)) {
+    fprintf(stderr, "the rows are \"%s\", want \"%s\"\n", got, want);
+    assert(0);
+  }
+}
+static void collection_rows(void) {
+  static ColRow c[8];
+  static HomeRow o[16], h;
+  int n;
+  lists = cJSON_Parse("[{\"name\":\"Mine\",\"items\":[{\"id\":\"tt1\"}]},{\"name\":\"Empty\",\"items\":[]}]");
+  set.n = 2;
+  assert(colrows(ROWS_HOME, c, 8) == 0); /* (Home's switch is off) */
+  homeCols = 1;
+  assert(colrows(ROWS_HOME, c, 8) == 3 && c[0].saved && c[1].col == &imported[1] && c[2].col == &imported[0]);
+  order_is(ROWS_HOME, "Mine Mood Stud coun film spor news"); /* at the head until they are given a place */
+  /* any order, the catalogues among them; both pages keep their own */
+  n = colrows_order(ROWS_HOME, o, 16);
+  HomeRow t = o[0];
+  o[0] = o[3];
+  o[3] = t;
+  sb_home_order_set(ROWS_HOME, o, n);
+  order_is(ROWS_HOME, "coun Mood Stud Mine film spor news");
+  order_is(ROWS_CATALOGUE, "Mine Mood Stud coun film spor news");
+  home_is("countries films sport news");
+  /* one hidden leaves its place, and one brought in later heads the page */
+  n = colrows(ROWS_HOME, c, 8);
+  colrow_home(&c[0], &h);
+  sb_home_hide(ROWS_HOME, &h, 1, 1);
+  order_is(ROWS_HOME, "coun Stud Mine film spor news");
+  assert(colrows(ROWS_HOME, c, 8) == 3 && c[0].hidden && colrows(ROWS_CATALOGUE, c, 8) == 3 && !c[0].hidden);
+  sb_home_hide(ROWS_HOME, &h, 1, 0);
+  order_is(ROWS_HOME, "coun Mood Stud Mine film spor news");
+  imported[0].id[0] = 'c';
+  order_is(ROWS_HOME, "Stud coun Mood Mine film spor news");
+  imported[0].id[0] = 'a';
+  /* only the collections; with none left, every addon again */
+  sb_home_addon_set(ROWS_HOME, HOME_NO_ADDON);
+  order_is(ROWS_HOME, "Mood Stud Mine");
+  home_is("");
+  colrows_check(ROWS_HOME);
+  home_is("");
+  homeCols = 0;
+  colrows_check(ROWS_HOME);
+  home_is("countries films sport news");
+  cJSON_Delete(lists);
+  lists = NULL;
+  set.n = 0;
   home_reset();
 }
 /* the Catalogue tab's rows, chosen on their own: Home's choices do not touch them, nor theirs Home's */
@@ -352,6 +435,7 @@ int main(void) {
     cJSON_AddItemToArray(options, cJSON_CreateString(name));
   }
   home_rows();
+  collection_rows();
   catalogue_rows();
   home_addons();
   assert(sb_live_defs(NULL, 0) == 1);

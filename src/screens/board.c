@@ -1,5 +1,6 @@
 #include "core/videos.h"
 #include "core/a11y.h"
+#include "core/colrows.h"
 #include "core/saved_collections.h"
 #include "core/iptv.h"
 #include "core/iptv_lists.h"
@@ -795,9 +796,7 @@ static void col_rows(Board *b, const ColFolder *f) {
   if (!nx)
     col_search(b);
 }
-static void col_disc_rows(Board *b);
-/* Home's head: What to watch next (its whole first page kept, so its paging leaves no gap), then the collections when
-   Settings > Home rows asks for them */
+/* Home's head: What to watch next (its whole first page kept, so its paging leaves no gap) */
 static void pinned_rows(Board *b) {
   {
     CatalogDef x[4];
@@ -811,10 +810,7 @@ static void pinned_rows(Board *b) {
       sb_catalog_url(x[i].url, x[i].type, 60, on_catalog, tok(b, (int)(r - b->rows)));
     }
   }
-  if (!strcmp(store_get("homeCollections", "false"), "true"))
-    col_disc_rows(b);
 }
-/* Discover's head, under its spotlight: the collections, the pinned first */
 static int favourite(const cJSON *item) {
   return sb_type_channel(js_str(item, "type", "")) && !js_bool(item, "removed", 0) && !js_bool(item, "temp", 0) &&
          !(sb_videos_tab() && vid_id(js_str(item, "_id", ""))) && !iptv_hidden(js_str(item, "_id", ""));
@@ -860,36 +856,29 @@ static int live_fav_sync(Board *b) {
   b->animeLibVer = lib_anime_version();
   return 1;
 }
-static void col_disc_rows(Board *b) {
-  const cJSON *collection;
-  cJSON_ArrayForEach(collection, saved_collections()) {
-    ItemList items;
-    if (!saved_collection_items(collection, &items)) {
-      itemlist_clear(&items);
-      continue;
-    }
-    Row *r = row_add(b, saved_collection_name(collection), 0, 0);
-    if (!r) {
-      itemlist_clear(&items);
-      return;
-    }
-    r->items = items;
-    r->hidden = 0;
-    r->asked = 1;
+/* a collection's row; 0 when the board is full */
+static int col_row(Board *b, const ColRow *c) {
+  ItemList items = { 0 };
+  if (c->hidden)
+    return 1;
+  if (c->saved && !saved_collection_items(c->saved, &items)) {
+    itemlist_clear(&items);
+    return 1;
   }
-  const ColSet *s = colstore();
-  for (int pass = 1; pass >= 0; pass--)
-    for (int i = 0; i < s->n; i++) {
-      const Collection *c = &s->c[i];
-      if (!c->pinTop != !pass || !c->nfolders)
-        continue;
-      Row *r = row_add(b, c->title, c->folders[0].shape == COL_LANDSCAPE, 0);
-      if (!r)
-        return;
-      r->tiles = c->folders;
-      r->ntiles = c->nfolders;
-      r->hidden = 0;
-    }
+  Row *r = row_add(b, c->title, c->col && c->col->folders[0].shape == COL_LANDSCAPE, 0);
+  if (!r) {
+    itemlist_clear(&items);
+    return 0;
+  }
+  if (c->saved) {
+    r->items = items;
+    r->asked = 1;
+  } else {
+    r->tiles = c->col->folders;
+    r->ntiles = c->col->nfolders;
+  }
+  r->hidden = 0;
+  return 1;
 }
 /* a For You page's rows (recs.c): only their titles and counts here; the cards are loaded near the focus (rows_window).
    pg 0 is Home's page, RECS_PG_SHOWS / RECS_PG_MOVIES the tabs' */
@@ -1455,11 +1444,8 @@ static void build_catalog_rows(Board *b, int disc, int keep) {
     free(was);
     pinned_rows(b);
   }
-  if (disc) {
+  if (disc)
     layout_set(b, b->dtype ? layout_want() : LAY_CLASSIC);
-    if (b->dtype == 0 || b->dtype == 3)
-      col_disc_rows(b); /* (the collections live on the Catalogue now; phones' Discover keeps them) */
-  }
   int kb = disc && (b->dtype == 1 || b->dtype == 2), an = disc && b->dtype == 4;
   int live = disc && b->dtype == 5;
   int phCat =
@@ -1493,11 +1479,30 @@ static void build_catalog_rows(Board *b, int disc, int keep) {
     nd = sb_kind_defs(defs, (low ? 20 : 36) - b->n, b->dtype == 1 ? "series" : "movie", low);
     for (int i = 0, hide = app_anime_on(); i < nd; i++)
       defs[i].noAnime = hide;
-  } else
+  } else {
+    if (!disc || b->dtype == 3)
+      colrows_check(disc ? ROWS_CATALOGUE : ROWS_HOME);
     nd = !disc           ? sb_home_defs_all(defs, HOME_CATS)
          : b->dtype == 3 ? sb_all_defs(defs, CATDEFS)
                          : sb_disc_defs(defs, 12, NULL, 0);
-  for (int d = 0; d < nd; d++) {
+  }
+  /* the collections among them, where the viewer put them (at the head until then): Home's when Settings > Home rows
+     asks for them, the Catalogue's, and a phone's Discover, which has them ahead of its own rows */
+  static ColRow cols[COLROWS_MAX];
+  int at = disc ? ROWS_CATALOGUE : ROWS_HOME, ci = 0;
+  int nc = !disc || b->dtype == 0 || b->dtype == 3 ? colrows(at, cols, COLROWS_MAX) : 0;
+  for (int d = 0; d < nd || ci < nc; d++) {
+    char id[HOMEROW_ID];
+    int place = -1;
+    if (d < nd && nc && (!disc || b->dtype == 3)) {
+      homerow_id(defs[d].path, id);
+      place = sb_home_row_place(at, id);
+    }
+    int room = 1;
+    for (; room && ci < nc && colrow_before(&cols[ci], place); ci++)
+      room = col_row(b, &cols[ci]);
+    if (!room || d >= nd)
+      break;
     Row *r = row_add(b, defs[d].title, 0, 0);
     if (!r)
       break;
@@ -1525,7 +1530,7 @@ static void build_catalog_rows(Board *b, int disc, int keep) {
     if (b->dtype == 3) {
       static HomeRow one;
       catAt = app_now();
-      catHid = !nd && sb_home_rows(ROWS_CATALOGUE, &one, 1) > 0;
+      catHid = !b->n && sb_home_rows(ROWS_CATALOGUE, &one, 1) > 0;
     } else if (b->dtype == 5)
       liveAt = app_now();
     fprintf(stderr, "[tabs] %s: %d rows (%s) in %.0f ms\n",
