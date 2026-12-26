@@ -819,11 +819,16 @@ int player_away_sound(void) {
 /* a desktop window gone away with the film playing on (core/app.c): the place is saved when it leaves, and every 10 s
    while it stays away, since the player does not tick then; the sleep timer pauses it here too */
 static SleepTimer sleepT;
+/* the timer does not go off while the next episode is found or loads: a pause then is forgotten when the picture comes,
+   and it would play on all night. It goes off with the picture */
+static int sleep_waits(void) {
+  return P.open && !P.closing && !P.failed && !P.live;
+}
 void player_away_save(int leaving) {
   if (!P.open || P.closing)
     return;
   VidState s = video_state();
-  if (!leaving && sleep_tick(&sleepT, now_()) == SLEEP_NOW) {
+  if (!leaving && !sleep_waits() && sleep_tick(&sleepT, now_()) == SLEEP_NOW) {
     P.prompt.autoN = 0; /* (no next episode by itself on the return) */
     P.endGoAt = 0;
     if (s != VID_PAUSED) {
@@ -4573,6 +4578,8 @@ static void commit_seek_mode(int instant) {
   if (P.seekT < 0)
     return;
   double t = P.seekT, was = tlog() ? video_time() : 0;
+  if (dur_from() > 0) /* the oldest seconds a live channel keeps are let go while the press waits to be sent */
+    t = fmax(t, fmin(dur_from() + 3, dur_from() + dur() - 1));
   if (!partyapp_user_seek(t)) {
     cancel_seek();
     return;
@@ -4842,7 +4849,7 @@ static void play_again(double at) {
   Stream again = P.st;
   char vid[80];
   snprintf(vid, sizeof vid, "%s", P.vid);
-  play_stream(&again, vid, resume_sane(at) ? at : 0);
+  play_stream(&again, vid, resume_sane(at) || at < 0 ? at : 0);
 }
 static int can_play(const Stream *s) {
   return !(s->p2p || !strncmp(s->url, "p2p://", 6)) || p2p_available();
@@ -7813,7 +7820,8 @@ static void prepare(const char *vid, double startAt, int keepSubs) {
   snprintf(logo, sizeof logo, "%s", P.logo);
   char v[80];
   snprintf(v, sizeof v, "%s", vid && *vid ? vid : id);
-  int keepRate = form_touch() && again && !strcmp(v, P.vid) ? P.rateI : 0; /* the same title keeps its speed */
+  int keepRate =
+      (form_touch() || SB_WINDOWED) && again && !strcmp(v, P.vid) ? P.rateI : 0; /* the same title keeps its speed */
   sync_stop(0);
   memset(&P, 0, sizeof P);
   P.rateI = keepRate;
@@ -8032,7 +8040,7 @@ static void on_best_done(const Stream *s, const BestRate *r, void *ud) {
       at = partyapp_start(key);
     }
   }
-  play_stream(&c, P.vid, at ? at : autoFromStart ? -1 : 0);
+  play_stream(&c, P.vid, at ? at : P.startAt ? P.startAt : autoFromStart ? -1 : 0);
 }
 static void next_best_done(const Stream *s, const BestRate *r, void *ud) {
   if (!s && !r && P.open && !P.closing && (unsigned)(uintptr_t)ud == bestSess) {
@@ -8202,7 +8210,7 @@ static void try_next(void) {
   P.autoNextAt = 0;
   if (autoPick)
     autoTries++; /* (OK during the wait counts as the try the wait was for) */
-  prepare(P.vid, 0, 0);
+  prepare(P.vid, place_now(), 0); /* (where this one was: the library's place can be older) */
   set_status(T("Choosing the best stream"));
   bestSess++;
   bestTok = best_choose_ex(P.type, P.vid, best_runtime(P.meta), on_best_status, on_best_done,
@@ -9337,6 +9345,8 @@ void player_pip_tick(void) {
 #endif
 static void sleep_timer_tick(void) {
   static int shown;
+  if (sleep_waits())
+    return;
   int left = sleep_left(&sleepT, now_()), what = sleep_tick(&sleepT, now_());
   if (what == SLEEP_NOW && P.open && !P.closing) {
     P.prompt.autoN = 0; /* (no next episode by itself over a paused film) */
@@ -12634,7 +12644,7 @@ void player_desk_text(const char *t) {
   /* as web players have them: 0 to 9 the place in tenths of the film, J and L back and forward, K play and pause */
   else if (c >= '0' && c <= '9' && dur() > 0 && !P.barDown && !app_text_held) {
     show_osd(1); /* the bar says where it went */
-    P.seekT = dur() * (c - '0') / 10;
+    P.seekT = dur_from() + dur() * (c - '0') / 10;
     commit_seek();
   } else if (c == 'j' || c == 'l')
     seek_by(c == 'l' ? 1 : -1); /* (as the arrows: more presses add up) */
@@ -13488,9 +13498,9 @@ static void ps_act(int id) {
   } else if (id == PSB_NEXT) {
     try_next();
   } else if (id == PSB_RETRY) {
-    /* the place asked and not reached, else the last one reached (a seek moved it past the library's saved place); 0:
-       the library's */
-    play_again(P.loadAt > 0 ? P.loadAt : P.lastPos);
+    /* the place asked and not reached, else the last one reached (a seek moved it past the library's saved place); from
+       the beginning when that was asked; 0: the library's */
+    play_again(place_now());
   } else if (id == PSB_SRC) { /* the title's list of sources, over the page the player was opened from */
     char type[16], pid[64], vid[80], name[256];
     snprintf(type, sizeof type, "%s", P.type);
