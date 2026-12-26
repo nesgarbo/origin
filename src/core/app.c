@@ -1925,6 +1925,9 @@ void app_open_external(const char *url, const char *name) {
       toast(T("Could not open the link"), 2000, NULL);
     return;
   } /* a phone: its own browser */
+  char yt[20];
+  if (vid_link(url, yt, sizeof yt) && plat_open_url(url))
+    return; /* a YouTube video: a TV's own YouTube app, or a computer's browser; with neither, the code */
   char nm[120];
   snprintf(nm, sizeof nm, "%.*s", (int)strcspn(name ? name : "", "\n"), name ? name : "");
   QrCardOpts o;

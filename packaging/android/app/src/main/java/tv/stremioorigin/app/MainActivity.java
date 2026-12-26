@@ -372,7 +372,12 @@ public class MainActivity extends SDLActivity {
         final android.net.Uri u = android.net.Uri.parse(url).normalizeScheme();
         final String sc = u.getScheme();
         if (!"https".equals(sc) && !"http".equals(sc) && !"stremio".equals(sc)) { Log.w(TAG, "open: scheme refused"); return false; }
-        try { Intent i = new Intent(Intent.ACTION_VIEW, u); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); a.startActivity(i); return true; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, u); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            final android.content.pm.ResolveInfo r = a.getPackageManager().resolveActivity(i, 0);
+            if (r != null && r.priority < 0) return false;   // (Android TV's own "no app can do this")
+            a.startActivity(i); return true;
+        }
         catch (Exception e) { Log.w(TAG, "open " + u.getHost() + ": " + e.getClass().getSimpleName()); return false; }
     }
     /* Settings > Playback > Player "Another app" (#507): the stream to a video player the user picks each time, with

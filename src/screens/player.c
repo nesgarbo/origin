@@ -75,6 +75,7 @@
 #include "screens/phone.h"
 #include "platform/plat.h"
 #include "core/miniwin.h"
+#include "core/videos.h"
 #include "platform/mem.h"
 #include "ui/nerds.h"
 #include <math.h>
@@ -7906,8 +7907,15 @@ static void on_yt(const Trailer *t, const char *err, void *ud) {
   P.resolving = 0;
   P.ytTok = 0;
   if (!t) {
-    fail(T("Couldn’t play this YouTube video"));
     fprintf(stderr, "[player] YouTube: %s\n", err ? err : "?");
+    /* YouTube gives other apps no address for most videos now: its own app, or the browser, shows this one */
+    char page[80], id[20];
+    snprintf(page, sizeof page, "https://www.youtube.com/watch?v=%s", P.url + 5);
+    if (!kids_active() && !net_link_down() && vid_link(page, id, sizeof id)) {
+      close_player(0, 0);
+      app_open_external(page, T("Couldn’t play this YouTube video"));
+    } else
+      fail(T("Couldn’t play this YouTube video"));
     return;
   }
   snprintf(P.url, sizeof P.url, "%s", t->url);

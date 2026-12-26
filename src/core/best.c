@@ -1345,6 +1345,10 @@ static int prio_at(const unsigned long long *prio, int n, unsigned long long key
     i++;
   return i;
 }
+/* a video on YouTube's own player: YouTube gives most of them to no other app, so any other stream goes before it */
+static int on_youtube(const Stream *s) {
+  return !strncmp(s->url, "ytid:", 5);
+}
 static const Stream *pick_ord(const Stream *const *list, int n, double durMin, const TvCaps *c, double mbps,
                               BestRate *out, const BestOrder *ord) {
   if (!c) {
@@ -1363,7 +1367,8 @@ static const Stream *pick_ord(const Stream *const *list, int n, double durMin, c
     if (list[i] && list[i]->url[0] && !(stype_no_p2p(ord) && is_p2p(list[i])) &&
         rate(list[i], c, mbps, durMin, &candidate, NULL)) {
       candidate.place = prio_at(curPrio, nCurPrio, list[i]->addonKey);
-      if (better_by(&candidate, &best, ord))
+      int yt = on_youtube(list[i]), was = best.s && on_youtube(best.s);
+      if (best.s && yt != was ? was : better_by(&candidate, &best, ord))
         best = candidate;
     }
   curOrd = wasOrd;
@@ -1409,16 +1414,19 @@ void best_first_offer(BestFirst *f, const Stream *items, int n, int gi, int (*ok
   for (int i = 0; i < n; i++) {
     if (!items[i].url[0] || (ok && !ok(&items[i])))
       continue;
-    if (!f->have || gi < f->at) { /* (strictly lower: on a tie the earlier one stays) */
+    int yt = on_youtube(&items[i]);
+    if (!f->have || (yt == f->yt ? gi < f->at : !yt)) { /* (strictly lower: on a tie the earlier one stays) */
       f->pick = items[i];
       f->have = 1;
       f->at = gi;
+      f->yt = yt;
     }
-    break;
+    if (!yt) /* (YouTube's player: this addon may have a file further down) */
+      break;
   }
 }
 const Stream *best_first_ready(const BestFirst *f, int waitedOut, int *at) {
-  if (!f->have)
+  if (!f->have || (f->yt && !waitedOut)) /* (with only YouTube's player so far, the other addons are heard too) */
     return NULL;
   for (int g = 0; !waitedOut && g < f->at && g < BEST_FIRST_ADDONS; g++)
     if (!f->ans[g])
