@@ -11,7 +11,7 @@ failed=""
 TESTS="$TESTS awayload livetv reviews videos"
 TESTS="$TESTS livewin piptone recentq"
 TESTS="$TESTS trailerloc previews"
-TESTS="$TESTS shortcuts sleeptimer downloads"
+TESTS="$TESTS shortcuts sleeptimer downloads services"
 for t in $TESTS; do
   case " ${SKIP:-} " in *" $t "*) echo "== $t: skipped"; continue;; esac
   s="tests/$t/run.sh"; case "$t" in */*.sh) s="tests/$t";; esac
