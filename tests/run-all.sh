@@ -10,7 +10,7 @@ TESTS="a11y addons androidkeys androidmem anilist appleloc audiolang best/early.
 failed=""
 TESTS="$TESTS awayload livetv reviews videos"
 TESTS="$TESTS livewin piptone recentq"
-TESTS="$TESTS trailerloc previews"
+TESTS="$TESTS trailerloc previews scores"
 TESTS="$TESTS shortcuts sleeptimer downloads"
 for t in $TESTS; do
   case " ${SKIP:-} " in *" $t "*) echo "== $t: skipped"; continue;; esac
