@@ -12,6 +12,7 @@ int lib_ph_count(void);
 const Item *lib_ph_item(int i);
 int lib_ph_filter(void);
 int lib_ph_channels(void);
+int lib_ph_videos(void); /* the videos of a video site and its channels alone */
 void lib_ph_set_filter(int f);
 int lib_ph_filters(const char **labels, int *counts, int max);
 int lib_ph_sort(void);
