@@ -2,6 +2,7 @@
    "start-end text", line breaks as "/", the cues joined by " | ". */
 #include "core/subs.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -60,6 +61,23 @@ int main(void) {
   check("a UTF-8 file cut in the middle of a letter", "1\n" A "Привет, как дела\xd0", "1-2 Привет, как делаÐ");
   check("Windows-1252 with a pair that could be UTF-8", "1\n" A "\xc9t\xe9 \xc2\xab \xe0 l'\xe9t\xe9\n",
         "1-2 Été Â« à l'été");
+  /* two people speaking at once stay in the file's order, in a file that is in no order too */
+  check("two cues of one start", "1\n" B "Third\n\n2\n" A "First\n\n3\n" A "Second\n\n4\n" B "Fourth\n",
+        "1-2 First | 1-2 Second | 3-4 Third | 3-4 Fourth");
+  static char mixed[200000];
+  size_t m = 0;
+  enum { CUES = 1001 };
+  for (int i = 0; i < CUES; i++) { /* starts of 0 to 49 s, each many times */
+    int at = i * 37 % 50;
+    m += (size_t)sprintf(mixed + m, "%d\n00:00:%02d,000 --> 00:01:00,000\n%d\n\n", i + 1, at, i);
+  }
+  Cue *q = NULL;
+  int nq = subs_parse_body((const unsigned char *)mixed, m, &q), inOrder = nq == CUES;
+  for (int i = 1; i < nq; i++)
+    inOrder = inOrder && (q[i - 1].s < q[i].s || (q[i - 1].s == q[i].s && atoi(q[i - 1].t) < atoi(q[i].t)));
+  printf("%s a thousand cues in no order\n", inOrder ? "ok  " : "FAIL");
+  failed += !inOrder;
+  subs_free(q, nq);
   static char big[5000] = "1\n" A;
   while (strlen(big) < 4000)
     strcat(big, "é");

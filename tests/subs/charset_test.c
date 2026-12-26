@@ -112,6 +112,156 @@ int main(void) {
   assert(subs_charset_cp(SUBS_CS_1251, 0xa8) == 0x0401 && subs_charset_cp(SUBS_CS_1251, 0xb8) == 0x0451);
   assert(subs_charset_cp(SUBS_CS_1251, 0xc0) == 0x0410 && subs_charset_cp(SUBS_CS_1251, 0xff) == 0x044f);
   assert(subs_charset_cp(SUBS_CS_1250, 0x8a) == 0x0160 && subs_charset_cp(SUBS_CS_1250, 0xff) == 0x02d9);
+  /* a file that is not UTF-8 is read as its language's old files are, when its letters agree */
+  LOAD("Russian: its own page",
+       SRT("\xcf"
+           "\xf0"
+           "\xe8"
+           "\xe2"
+           "\xe5"
+           "\xf2"
+           ", \xea"
+           "\xe0"
+           "\xea"
+           " \xe4"
+           "\xe5"
+           "\xeb"
+           "\xe0"
+           "?"),
+       subs_charset_lang("rus"), "Привет, как дела?");
+  LOAD("Ukrainian, by its short code: its own page",
+       SRT("\xcf"
+           "\xf0"
+           "\xe8"
+           "\xe2"
+           "\xb3"
+           "\xf2"
+           ", \xff"
+           "\xea"
+           " \xf1"
+           "\xef"
+           "\xf0"
+           "\xe0"
+           "\xe2"
+           "\xe8"
+           "?"),
+       subs_charset_lang("uk"), "Привіт, як справи?");
+  LOAD("Polish: its own page",
+       SRT("Za\xbf"
+           "\xf3"
+           "\xb3"
+           "\xe6"
+           " g\xea"
+           "\x9c"
+           "l\xb9"
+           " ja\x9f"
+           "\xf1"
+           ""),
+       subs_charset_lang("pol"), "Zażółć gęślą jaźń");
+  LOAD("Greek: its own page",
+       SRT("\xc3"
+           "\xe5"
+           "\xe9"
+           "\xdc"
+           " \xf3"
+           "\xef"
+           "\xf5"
+           ", \xf4"
+           "\xe9"
+           " \xea"
+           "\xdc"
+           "\xed"
+           "\xe5"
+           "\xe9"
+           "\xf2"
+           ";"),
+       subs_charset_lang("gre"), "Γειά σου, τι κάνεις;");
+  LOAD("Turkish: its own page",
+       SRT("I\xfe"
+           "\xfd"
+           "\xf0"
+           "\xfd"
+           " s\xf6"
+           "nd\xfc"
+           "r, \xfe"
+           "imdi"),
+       subs_charset_lang("tur"), "Işığı söndür, şimdi");
+  LOAD("Hebrew: its own page",
+       SRT("\xf9"
+           "\xec"
+           "\xe5"
+           "\xed"
+           ", \xee"
+           "\xe4"
+           " \xf9"
+           "\xec"
+           "\xe5"
+           "\xee"
+           "\xea"
+           "?"),
+       subs_charset_lang("heb"), "שלום, מה שלומך?");
+  LOAD("Arabic: its own page",
+       SRT("\xe3"
+           "\xd1"
+           "\xcd"
+           "\xc8"
+           "\xc7"
+           "\xa1"
+           " \xdf"
+           "\xed"
+           "\xdd"
+           " \xcd"
+           "\xc7"
+           "\xe1"
+           "\xdf"
+           "\xbf"
+           ""),
+       subs_charset_lang("ara"), "مرحبا، كيف حالك؟");
+  LOAD("Lithuanian: its own page",
+       SRT("A\xe8"
+           "i\xfb"
+           ", viskas gerai"),
+       subs_charset_lang("lit"), "Ačiū, viskas gerai");
+  LOAD("Thai: its own page",
+       SRT("\xca"
+           "\xc7"
+           "\xd1"
+           "\xca"
+           "\xb4"
+           "\xd5"
+           "\xa4"
+           "\xc3"
+           "\xd1"
+           "\xba"
+           ""),
+       subs_charset_lang("tha"), "สวัสดีครับ");
+  LOAD("Serbian in Cyrillic: its own page",
+       SRT("\xc7"
+           "\xe4"
+           "\xf0"
+           "\xe0"
+           "\xe2"
+           "\xee"
+           ", \xea"
+           "\xe0"
+           "\xea"
+           "\xee"
+           " \xf1"
+           "\xe8"
+           "?"),
+       subs_charset_lang("srp"), "Здраво, како си?");
+  LOAD("Serbian in Latin: its own page",
+       SRT("\xc8"
+           "ekaj, \x9a"
+           "ta je to?"),
+       subs_charset_lang("srp"), "Čekaj, šta je to?");
+  LOAD("Russian in UTF-8: left alone", SRT("Привет"), subs_charset_lang("rus"), "Привет");
+  LOAD("French listed as Russian: French", SRT("O\xf9 est-ce que c'est pass\xe9 ?"), subs_charset_lang("rus"),
+       "Où est-ce que c'est passé ?");
+  assert(subs_charset_lang("eng") == SUBS_CS_1252 && subs_charset_lang("") == SUBS_CS_1252 &&
+         subs_charset_lang(NULL) == SUBS_CS_1252);
+  assert(subs_charset_page(subs_charset_lang("rus")) == 1251 && subs_charset_page(SUBS_CS_874) == 874 &&
+         subs_charset_page(0) == 1252);
   assert(subs_charset_cp(SUBS_CS_1252, 0x80) == 0x20ac && subs_charset_cp(SUBS_CS_1252, 0xe9) == 0xe9);
   assert(subs_charset_cp(SUBS_CS_1252, 'A') == 'A');
   puts(ok ? "charset: all passed" : "charset: FAILED");
