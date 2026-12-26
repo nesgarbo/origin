@@ -24,6 +24,7 @@
 #include "ui/osk.h"
 #include "core/form.h"
 #include "core/gamepad.h"
+#include "core/videos.h"
 
 #define SKEYS SEARCH_KEYS
 #define NK SEARCH_NK
@@ -51,8 +52,10 @@ typedef struct {
 } Grid;
 static const Grid GRID_POSTER = { SGC, 236, 354, 272, SPITCH, SROWH };
 static const Grid GRID_CHANNEL = { 3, LV_W, LV_H, LV_PX, LV_PY, LV_PY };
+#define LV_PV (LV_H + VID_WORDS + 26) /* a video: its name and its channel are under it */
+static const Grid GRID_VIDEO = { 3, LV_W, LV_H, LV_PX, LV_PV, LV_PV };
 static const Grid *grid(void) {
-  return liveOnly ? &GRID_CHANNEL : &GRID_POSTER;
+  return liveOnly == SEARCH_VIDEOS ? &GRID_VIDEO : liveOnly ? &GRID_CHANNEL : &GRID_POSTER;
 }
 static float tile_x(int i, int rtl) { /* the RTL mirror, once (tick() and draw() both place a tile by it) */
   const Grid *g = grid();
@@ -1560,6 +1563,7 @@ static void draw(void) {
   gfx_offset_push(nudge_x(&S.nudge) * (S.zone == 2), nudge_y(&S.nudge) * (S.zone == 2) + gy + 12 + S.gridY.v);
   int fi = act && S.zone == 2 && S.ri < S.items.n ? S.ri : -1;
   float hp = app_hold_progress();
+  const VidList *vl = search_videos();
   for (int pass = 0; pass < 2; pass++)
     for (int i = 0; i < S.items.n; i++) {
       if ((i == fi) != pass)
@@ -1567,6 +1571,11 @@ static void draw(void) {
       const Grid *g = grid();
       float tw = g->w, th = g->h, x = tile_x(i, rtl), y = i / g->cols * g->py;
       const Item *it = &S.items.items[i];
+      if (vl) { /* a video or its channel, as in the Videos tab */
+        hit_add(x, y, tw, th, res_focus, NULL, i, 0);
+        vid_card(vl, i, lift_key(&S, i), x, y, tw, th, pass, pass ? hp : 0);
+        continue;
+      }
       if (liveOnly) { /* a channel: its 16:9 tile, the logo on its plate and the name in the band (as the rows') */
         unsigned long long lk = lift_key(&S, i);
         lift_begin(lk, pass, pass ? hp : 0, x, y, tw, th, 16);
@@ -1653,6 +1662,22 @@ void search_forget(void) {
 }
 void search_set_query(const char *q) {
   set_q(q ? q : "");
+}
+const VidList *search_videos(void) {
+  static VidList l;
+  if (liveOnly != SEARCH_VIDEOS)
+    return NULL;
+  unsigned h = 2166136261u;
+  l.items = S.items;
+  l.channels = S.items.n > 0;
+  for (int i = 0; i < S.items.n; i++) {
+    l.channels &= S.items.items[i].video == VID_CHANNEL;
+    for (const char *p = S.items.items[i].id; *p; p++)
+      h = (h ^ (unsigned char)*p) * 16777619u;
+    h *= 16777619u;
+  }
+  l.rev = h;
+  return &l;
 }
 const ItemList *search_results(void) {
   return &S.items;

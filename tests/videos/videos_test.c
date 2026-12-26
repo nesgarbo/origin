@@ -21,6 +21,13 @@ static int cats(const char *manifest) { /* how many of its catalogues are video 
   cJSON_Delete(m);
   return n;
 }
+static const char *channel(const char *meta) {
+  static char out[96];
+  cJSON *m = cJSON_Parse(meta);
+  vid_channel(m, out, sizeof out);
+  cJSON_Delete(m);
+  return out;
+}
 static const char *line(const char *meta) {
   static char out[96];
   cJSON *m = cJSON_Parse(meta);
@@ -104,6 +111,24 @@ int main(void) {
   OK(!p.date[0] && !strcmp(p.length, "12:34") && !p.channel[0]);
   vid_line_parts("", &p);
   OK(!p.date[0] && !p.length[0] && !p.channel[0]);
+
+  /* a video's channel, by the link beside its name */
+  char ty[24], id[64];
+  OK(vid_channel_link("stremio:///discover/https%3A%2F%2Fa.b%2Fmanifest.json/YouTube/yt_id%3AUC_x-1", ty, sizeof ty, id,
+                      sizeof id) &&
+     !strcmp(ty, "YouTube") && !strcmp(id, "yt_id:UC_x-1"));
+  OK(vid_channel_link("stremio:///detail/channel/yt_id:UC2?x=1", ty, sizeof ty, id, sizeof id) &&
+     !strcmp(ty, "channel") && !strcmp(id, "yt_id:UC2"));
+  OK(!vid_channel_link("stremio:///search?search=chess", ty, sizeof ty, id, sizeof id));
+  OK(!vid_channel_link("stremio:///detail/movie/tt0111161", ty, sizeof ty, id, sizeof id));
+  OK(!vid_channel_link("stremio:///discover/a/YouTube/yt_id%3Ahttps%3A%2F%2Fy.t%2Fc", ty, sizeof ty, id, sizeof id));
+  OK(!vid_channel_link("stremio:///discover/a", ty, sizeof ty, id, sizeof id) &&
+     !vid_channel_link("", ty, sizeof ty, id, sizeof id));
+  OK(!strcmp(channel("{\"id\":\"yt_id:v\",\"links\":[{\"name\":\"Chess\",\"category\":\"Genres\",\"url\":"
+                     "\"stremio:///detail/channel/yt_id:no\"},{\"name\":\"Orbit\",\"category\":\"Directors\","
+                     "\"url\":\"stremio:///detail/channel/yt_id:UC3\"}]}"),
+             "channel/yt_id:UC3"));
+  OK(!channel("{\"id\":\"yt_id:v\"}")[0]);
 
   char u[128];
   vid_picture("https://i.ytimg.com/vi/abc/default.jpg", u, sizeof u);

@@ -20,6 +20,7 @@ typedef struct {
                       cannot be played: videoId stays the finished episode's */
   int ep, anime;
   int video; /* a video site's (core/videos.h): VID_VIDEO or VID_CHANNEL; 0 anything else */
+  char channel[88]; /* a video's: its channel as "type/id", when its addon links to it */
   char epName[256]; /* an episode card on a title page: its menu offers the streams */
 } Item;
 typedef struct {

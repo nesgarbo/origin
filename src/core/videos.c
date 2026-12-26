@@ -163,6 +163,44 @@ void vid_line_parts(const char *line, VidLine *o) {
   }
 }
 
+/* ---- a video's channel ---- */
+int vid_channel_link(const char *url, char *type, size_t tcap, char *id, size_t icap) {
+  const char *t = strstr(url, ":///discover/"), *v;
+  size_t n = 0;
+  if (t)
+    t = strchr(t + 13, '/'); /* (past the addon's address, which is one part, encoded) */
+  else if ((t = strstr(url, ":///detail/")))
+    t += 10;
+  if (!t || !(v = strchr(++t, '/')) || (size_t)(v - t) >= tcap)
+    return 0;
+  snprintf(type, tcap, "%.*s", (int)(v - t), t);
+  for (v++; *v && *v != '?' && *v != '/' && n + 1 < icap; v++) {
+    unsigned c = (unsigned char)*v;
+    if (c == '%' && isxdigit((unsigned char)v[1]) && isxdigit((unsigned char)v[2])) {
+      char h[3] = { v[1], v[2], 0 };
+      c = (unsigned)strtoul(h, NULL, 16);
+      v += 2;
+    }
+    id[n++] = (char)c;
+  }
+  id[n] = 0;
+  return (!*v || *v == '?') && vid_kind(type, id, NULL) && !strchr(id, '/');
+}
+int vid_channel(const cJSON *m, char *out, size_t cap) {
+  const cJSON *l;
+  char t[24], id[64];
+  cJSON_ArrayForEach(l, js_arr(m, "links")) {
+    const char *c = js_str(l, "category", "");
+    if ((!strncasecmp(c, "director", 8) || !strncasecmp(c, "channel", 7)) &&
+        vid_channel_link(js_str(l, "url", ""), t, sizeof t, id, sizeof id) && strcmp(id, js_str(m, "id", ""))) {
+      snprintf(out, cap, "%s/%s", t, id);
+      return 1;
+    }
+  }
+  out[0] = 0;
+  return 0;
+}
+
 /* ---- pictures and order ---- */
 void vid_picture(const char *url, char *out, size_t cap) {
   snprintf(out, cap, "%s", url ? url : "");
