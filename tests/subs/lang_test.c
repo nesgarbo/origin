@@ -17,14 +17,35 @@ int main(void) {
   assert(!native_text_match(&file, &backend));
   backend.lang[0] = 0;
   assert(native_text_match(&file, &backend));
-  static const char *cases[][2] = {
-    {"pob","pob"}, {"pt-BR","pob"}, {"pt_BR","pob"}, {"pt-br","pob"}, {"ptbr","pob"},
-    {"Portuguese (Brazil)","pob"}, {"Portuguese (BR)","pob"}, {"Português (Brasil)","pob"},
-    {"Brazilian","pob"}, {"Brazilian Portuguese","pob"}, {"por","por"}, {"pt","por"},
-    {"pt-PT","por"}, {"Portuguese","por"}, {"Português","por"}, {"English","eng"},
-    {"SPANISH","spa"}, {"hr","hrv"}, {"sr-Latn","srp"}, {"CY-GB","wel"}, {"mri","mao"}, {"French","fre"}, {"fra","fre"}, {"en-US","eng"},
-    {"Make English subtitles","Make English subtitles"}, {"Unlisted_Name","Unlisted_Name"}
-  };
+  static const char *cases[][2] = { { "pob", "pob" },
+                                    { "pt-BR", "pob" },
+                                    { "pt_BR", "pob" },
+                                    { "pt-br", "pob" },
+                                    { "ptbr", "pob" },
+                                    { "por-BR", "pob" },
+                                    { "scc", "srp" },
+                                    { "scr", "hrv" },
+                                    { "Portuguese (Brazil)", "pob" },
+                                    { "Portuguese (BR)", "pob" },
+                                    { "Português (Brasil)", "pob" },
+                                    { "Brazilian", "pob" },
+                                    { "Brazilian Portuguese", "pob" },
+                                    { "por", "por" },
+                                    { "pt", "por" },
+                                    { "pt-PT", "por" },
+                                    { "Portuguese", "por" },
+                                    { "Português", "por" },
+                                    { "English", "eng" },
+                                    { "SPANISH", "spa" },
+                                    { "hr", "hrv" },
+                                    { "sr-Latn", "srp" },
+                                    { "CY-GB", "wel" },
+                                    { "mri", "mao" },
+                                    { "French", "fre" },
+                                    { "fra", "fre" },
+                                    { "en-US", "eng" },
+                                    { "Make English subtitles", "Make English subtitles" },
+                                    { "Unlisted_Name", "Unlisted_Name" } };
   VidTrack tracks[] = { {.lang = "und-Latn", .name = "Por"}, {.lang = "pt-BR", .forced = 1},
                         {.name = "Brazilian Portuguese"}, {.lang = "eng", .name = "Por"} };
   assert(file_first_track(tracks, 3, "pob") == tracks + 2);
@@ -42,6 +63,19 @@ int main(void) {
   assert(!find_forced_sub(forced, 1, "eng"));
   assert(!find_forced_sub(forced, 4, "und") && !find_forced_sub(forced, 4, "") && !find_forced_sub(forced, 4, NULL));
   assert(!find_forced_sub(forced, 4, "fre"));
+  /* what only a name says: the signs and songs, a commentary or a forced track after the whole one, wherever it is */
+  VidTrack named[] = { { .lang = "eng", .name = "Signs & Songs" },
+                       { .lang = "eng", .name = "Commentary by the director" },
+                       { .lang = "eng", .name = "Dialogue + Signs" },
+                       { .lang = "spa", .name = "Spanish (Forced)" },
+                       { .lang = "spa", .name = "Spanish" } };
+  assert(find_embedded_sub(named, 5, "eng") == named + 2);
+  assert(find_embedded_sub(named, 2, "eng") == named); /* (the only ones there are) */
+  assert(find_embedded_sub(named, 5, "spa") == named + 4);
+  assert(find_forced_sub(named, 5, "spa") == named + 3 && find_forced_sub(named, 5, "eng") == named);
+  assert(track_is_comment("Director's Commentary") && track_is_comment("English - Audio Description") &&
+         track_is_comment("DVS") && track_is_comment("Comentarios del director"));
+  assert(!track_is_comment("") && !track_is_comment("English 5.1") && !track_is_comment("Surround (Original)"));
   char buf[64];
   for (size_t i = 0; i < sizeof cases/sizeof cases[0]; i++) {
     assert(!strcmp(subs_lang_canon(cases[i][0],buf,sizeof buf),cases[i][1]));
@@ -54,6 +88,10 @@ int main(void) {
   assert(subs_lang_match("Por", subs_lang_fallback("pob")));
   assert(subs_lang_match("Brazilian Portuguese", subs_lang_fallback("por")));
   assert(!subs_lang_fallback("eng"));
+  static const char *const near[][2] = { { "nor", "nb-NO" }, { "nob", "no" },  { "nno", "nor" }, { "tgl", "fil" },
+                                         { "chi", "cmn" },   { "may", "zsm" }, { "per", "pes" } };
+  for (size_t i = 0; i < sizeof near / sizeof *near; i++)
+    assert(!subs_lang_match(near[i][0], near[i][1]) && subs_lang_match(near[i][1], subs_lang_fallback(near[i][0])));
   assert(!subs_lang_match("Make English subtitles","eng"));
   assert(!subs_lang_match("Translate to Portuguese","pob"));
   assert(!subs_lang_match(NULL,"eng"));

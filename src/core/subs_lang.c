@@ -119,6 +119,7 @@ static const char *canonical(const char *code, char key[4]) {
     return "";
   size_t len = strcspn(code, "-_");
   if (len == 2 || len == 3) {
+    static const char *const old[][2] = { { "scc", "srp" }, { "scr", "hrv" } }; /* (codes older files still carry) */
     /* Only strip a subtag from a language tag. Add-ons also send free-form action labels. */
     if (code[len] && (strspn(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != strlen(code) ||
                       !code[len+1] || strcspn(code+len+1, "-_") > 8))
@@ -126,8 +127,11 @@ static const char *canonical(const char *code, char key[4]) {
     for (size_t i = 0; i < len; i++)
       key[i] = (char)tolower((unsigned char)code[i]);
     key[len] = 0;
-    if (!strcmp(key, "pt") && code[len] && !strncasecmp(code + len + 1, "BR", 2) &&
-        (!code[len+3] || code[len+3]=='-' || code[len+3]=='_'))
+    for (size_t i = 0; i < sizeof old / sizeof *old; i++)
+      if (!strcmp(key, old[i][0]))
+        return old[i][1];
+    if ((!strcmp(key, "pt") || !strcmp(key, "por")) && code[len] && !strncasecmp(code + len + 1, "BR", 2) &&
+        (!code[len + 3] || code[len + 3] == '-' || code[len + 3] == '_'))
       return "pob";
     const Language *language = standard_language(key);
     if (language)
@@ -167,7 +171,15 @@ int subs_lang_match(const char *a, const char *b) {
 }
 /* The second selection pass only. Grouping and per-language caps always use the exact key. */
 const char *subs_lang_fallback(const char *wanted) {
-  return !strcmp(wanted,"pob") ? "por" : !strcmp(wanted,"por") ? "pob" : NULL;
+  /* the same language to a viewer, under the two codes files and add-ons use for it */
+  static const char *const near[][2] = { { "pob", "por" }, { "por", "pob" }, { "nor", "nob" }, { "nob", "nor" },
+                                         { "nno", "nor" }, { "tgl", "fil" }, { "fil", "tgl" }, { "chi", "cmn" },
+                                         { "cmn", "chi" }, { "may", "zsm" }, { "zsm", "may" }, { "per", "pes" },
+                                         { "pes", "per" } };
+  for (size_t i = 0; i < sizeof near / sizeof *near; i++)
+    if (!strcmp(wanted, near[i][0]))
+      return near[i][1];
+  return NULL;
 }
 const char *subs_lang_name(const char *code) {
   char key[4];
