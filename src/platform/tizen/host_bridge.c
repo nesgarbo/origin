@@ -19,6 +19,9 @@
      sb_host_window(native)         the host's native window, for the player's picture
      sb_host_error()                why init failed
      sb_host_playing()              optional: 1 while the app has a film or trailer in the player (loading, playing, paused)
+     sb_host_web(can)               optional: 1 when the host can show YouTube's own player over the app
+     sb_host_youtube(id, cap)       optional: 1 once for each video to show there, with its id
+     sb_host_youtube_done(ok)       optional: that player has closed; 0 when it could not show the video
      sb_host_finished()             1 once the app's loop has returned */
 #ifdef SB_TPK
 #include "host_bridge.h"
@@ -348,6 +351,47 @@ SBH_API void sb_host_window(void *native) { B.window = native; }
 SBH_API void sb_host_keys_reset(void) { memset(arrowDown, 0, sizeof arrowDown); }
 /* (asked by host D before its silent clip: a second player beside the app's is never opened) */
 SBH_API int sb_host_playing(void) { return B.begun && !B.ended && video_state() != VID_IDLE ? 1 : 0; }
+/* ---- YouTube's own player, in the host's web view ---- */
+/* the 11 letters of a video's page on YouTube; 0 when it is another address */
+static int yt_page_id(const char *url, char id[12]) {
+  static const char page[] = "https://www.youtube.com/watch?v=";
+  if (!url || strncmp(url, page, sizeof page - 1)) return 0;
+  url += sizeof page - 1;
+  size_t n = strspn(url, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-");
+  if (n != 11 || (url[n] && url[n] != '&' && url[n] != '#')) return 0;
+  memcpy(id, url, 11); id[11] = 0;
+  return 1;
+}
+static struct { int can, asked, failed; char id[12], bad[12]; } YT; /* bad: the last one it could not show */
+int sbh_youtube(const char *url) {
+  char id[12]; if (!yt_page_id(url, id)) return 0;
+  pthread_mutex_lock(&B.mu);
+  int ok = YT.can && strcmp(id, YT.bad) != 0;
+  if (ok) { memcpy(YT.id, id, sizeof id); YT.asked = 1; }
+  pthread_mutex_unlock(&B.mu);
+  return ok;
+}
+int sbh_youtube_failed(char *url, size_t cap) {
+  pthread_mutex_lock(&B.mu);
+  int f = YT.failed; YT.failed = 0;
+  if (f) snprintf(url, cap, "https://www.youtube.com/watch?v=%s", YT.bad);
+  pthread_mutex_unlock(&B.mu);
+  return f;
+}
+SBH_API void sb_host_web(int can) { pthread_mutex_lock(&B.mu); YT.can = can != 0; pthread_mutex_unlock(&B.mu); }
+SBH_API int sb_host_youtube(char *id, int cap) {
+  pthread_mutex_lock(&B.mu);
+  int a = YT.asked && id && cap >= (int)sizeof YT.id;
+  if (a) { memcpy(id, YT.id, sizeof YT.id); YT.asked = 0; }
+  pthread_mutex_unlock(&B.mu);
+  return a;
+}
+SBH_API void sb_host_youtube_done(int ok) {
+  pthread_mutex_lock(&B.mu);
+  if (!ok) { memcpy(YT.bad, YT.id, sizeof YT.id); YT.failed = 1; }
+  pthread_mutex_unlock(&B.mu);
+  memset(arrowDown, 0, sizeof arrowDown); /* (the keys went to that player meanwhile) */
+}
 SBH_API const char *sb_host_error(void) { return B.err; }
 SBH_API int sb_host_finished(void) { return B.ended; }
 #endif /* SB_TPK */
