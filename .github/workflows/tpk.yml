@@ -1,0 +1,23 @@
+name: Samsung package
+on: { push: { branches: ["java-check/tpk-*"] } }
+permissions: { contents: read }
+jobs:
+  tpk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with: { dotnet-version: "8.0.x" }
+      - name: Host D alone
+        run: dotnet build packaging/tizen/hosts/d/HostD.csproj -c Release -nologo -o "$RUNNER_TEMP/hostd"
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends cmake ninja-build pkg-config unzip
+      - run: bash tools/ci/setup.sh zig webos-sdk tizen
+      - name: Beside the released app, not over it
+        run: |
+          sed -i 's/BtrOrigin1/OriginTst1/g; s/>Origin</>Origin test</' packaging/tizen/tizen-manifest.xml
+          sed -i 's/btrorigin1/origintst1/' packaging/tizen/hosts/HostNui.cs
+          echo 3.3.17 > VERSION; cat packaging/tizen/tizen-manifest.xml
+      - run: BUILD_ROOT="$RUNNER_TEMP/obuild" OUT="$RUNNER_TEMP/out" bash packaging/tizen/pack.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: samsung-test, path: "${{ runner.temp }}/out/", if-no-files-found: error }
