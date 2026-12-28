@@ -1955,6 +1955,11 @@ static int link_is_open(const char *u) {
 }
 #endif
 void app_link_tick(void) {
+#ifdef SB_YT_IN_HOST
+  char page[80];
+  if (sbh_youtube_failed(page, sizeof page))
+    app_open_external(page, ""); /* (its owner lets no app show it: the code to open it on a phone) */
+#endif
   if (!app_splash_done || SCR == SCR_LOGIN || app_overlay)
     return;
   char u[512];
