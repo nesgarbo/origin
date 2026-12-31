@@ -8134,6 +8134,7 @@ static void open_title(const char *type, const char *id, int local) {
   } /* another title plays at normal speed (the same one, a source change or a retry, keeps it: prepare() decides) */
   best_drop();
   if (!P.open) {
+    cJSON_Delete(P.meta); /* (left by an opening that came to nothing: a page for another app, no P2P engine) */
     memset(&P, 0, sizeof P);
     best_pass_clear(); /* (Next source's passes are this opening's alone) */
     nsrcNone[0] = 0;
