@@ -618,6 +618,7 @@ static struct {
   int locDone;
   int curAud;
   int autoAudDone;
+  int langLeft; /* BEST_LEFT_*: said once the film's tracks tell what language it is in */
   int langsSet; /* langPri, langFb: the audio languages for this playback, fixed the first time asked */
   char langPri[4], langFb[4];
   struct { /* the track choices remembered for this series (core/trackmem.h), read once per playback */
@@ -3997,6 +3998,55 @@ static int tv_cannot_decode_chroma(void) {
   P.dts.deferUntil = 0; /* (a load held back for the file's head is not made after the failure) */
   fail(T("The video format isn’t supported by this TV"));
   return 1;
+}
+/* A film starts in another language though there is a source in the viewer's: it says so. One that only has a lower
+   resolution is for the switch in Settings to prefer: told a few times, not at every film, as some want it so */
+#define LANG_LEFT_TOLD 3
+static void lang_left_note(int is) {
+  int told = atoi(store_get("langLeftTold", "0"));
+  BestOrder o;
+  best_order_load(&o);
+  if (kids_active() || live_channel() ||
+      (is == BEST_LEFT_LOWER && (told >= LANG_LEFT_TOLD || (o.n && o.c[0] == BEST_C_LANG))))
+    return;
+  BestLangs l;
+  audiolang_langs(P.type, P.vid, &l);
+  const char *name = subs_lang_name(l.pri);
+  if (!name)
+    return;
+  if (is == BEST_LEFT_LOWER) {
+    char n[8];
+    snprintf(n, sizeof n, "%d", told + 1);
+    store_set("langLeftTold", n);
+    toast(
+        T1("There is a source in {lang} too, in a lower resolution. To have it first: Settings \xe2\x80\xba Preferences "
+           "\xe2\x80\xba Prefer audio",
+           "lang", i18n_lang_said(name)),
+        9000, NULL);
+  } else
+    toast(T1("No source in {lang} plays here. This one is in another language", "lang", i18n_lang_said(name)), 7000,
+          NULL);
+}
+/* the film's own tracks decide: a file whose name says nothing, or "MULTi", often has the language. Every track must
+   name one, and none of them the viewer's; else nothing is said */
+static void lang_left_tick(void) {
+  if (!P.langLeft || !P.liveT0 || now_() - P.liveT0 < 3 || (mkv && !mkv_listed(mkv) && mkv_state(mkv) != MKV_FALLBACK))
+    return;
+  AudioTracks a;
+  audio_read(&a);
+  int n = a.nFile ? a.nFile : a.nNative, is = P.langLeft;
+  if (!n && now_() - P.liveT0 < 20)
+    return; /* (the TV can list its tracks after the picture starts) */
+  P.langLeft = 0;
+  BestLangs l;
+  audiolang_langs(P.type, P.vid, &l);
+  for (int i = 0; i < n; i++) {
+    const char *lang = a.nFile ? a.file[i].lang : a.native[i].lang;
+    if (!subs_lang_name(lang) || lang_match(lang, l.pri))
+      return;
+  }
+  if (n)
+    lang_left_note(is);
 }
 static void dts_tick(void) {
   if (P.failed || P.isTrailer)
@@ -8391,7 +8441,9 @@ static void on_best_done(const Stream *s, const BestRate *r, void *ud) {
       at = partyapp_start(key);
     }
   }
+  int left = best_lang_left(P.vid);
   play_stream(&c, P.vid, at ? at : autoFromStart ? -1 : 0);
+  P.langLeft = left;
 }
 static void next_best_done(const Stream *s, const BestRate *r, void *ud) {
   if (!s && !r && P.open && !P.closing && (unsigned)(uintptr_t)ud == bestSess) {
@@ -9945,6 +9997,7 @@ void player_tick(float dt) {
       mkv_set_pos(mkv, t, b > t ? b - t : -1);
     size_from_reader();
     dts_tick();
+    lang_left_tick();
     vs = video_state();
     if (!P.isTrailer && (!P.embKnown || !P.mkvTracksOk || mkv_state(mkv) == MKV_FALLBACK))
       load_emb_tracks(); /* until the file's list settles (the TV's own list may come late) */
@@ -13474,6 +13527,11 @@ static void route_picker_tick(void) {
   if (P.open && !P.closing && form_touch() && P.live && P.artA.v < 0.999f && !saver_covers())
     a = P.in.v * P.phA.v * P.phS.v * (1 - P.phM.v);
   plat_route_picker(PHG.air.x, PHG.air.y, PHG.air.w, SB_W, a > 0.01f ? a : 0);
+  static int said; /* (once until the app is closed: whoever picks a speaker knows) */
+  if (plat_route_sound_only() && P.open && !P.closing && !said) {
+    said = 1;
+    toast(T("AirPlay sends only the sound. For the picture on a TV, use Screen Mirroring in Control Center"), 7000, NULL);
+  }
 }
 #endif
 /* the shades: black 66 % at the top, 30 % from 24 % to 56 % of the height, 82 % at the bottom */

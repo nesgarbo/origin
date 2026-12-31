@@ -88,6 +88,7 @@ public class MainActivity extends SDLActivity {
         super.onCreate(saved);
         if (mBrokenLibraries || mLayout == null) return;
         if (touch) {
+            SbDownloads.opened(this);
             applyBrowse();
             setRequestedOrientation(browseOrientation());
         } else {
@@ -445,6 +446,9 @@ public class MainActivity extends SDLActivity {
         return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 && (!wifiOnly || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI));
     }
+    public static void uiDownloadWords(byte[] lines) {
+        SbDownloads.words(new String(lines, java.nio.charset.StandardCharsets.UTF_8));
+    }
     public static boolean uiDownloadStatus(int progress, boolean visible) {
         MainActivity a = self;
         return a != null && touch && SbDownloads.update(a, progress, visible);
@@ -455,7 +459,9 @@ public class MainActivity extends SDLActivity {
     @Override protected void onDestroy() {
         SbSession.release();
         SbPlayer.release();
+        boolean left = SbDownloads.left();
         super.onDestroy();
+        if (left) SbDownloads.stopped(this);
         Log.i(TAG, "activity gone: ending the process");
         android.os.Process.killProcess(android.os.Process.myPid());
     }

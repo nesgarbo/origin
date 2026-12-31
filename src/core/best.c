@@ -1271,9 +1271,7 @@ static int rate(const Stream *s, const TvCaps *c, double mbps, double dur, BestR
   }
   if (p2p) {
     if (sd >= 0) {
-      char n[16];
-      snprintf(n, sizeof n, "%d", sd);
-      snprintf(parts[np++], 48, "%s", T1("{n} seeds", "n", n));
+      snprintf(parts[np++], 48, "%s", sd == 1 ? T("1 seed") : Tn("{n} seeds", sd));
     }
   } else
     snprintf(parts[np++], 48, "%s", best_stream_kind(s) == BEST_K_DEBRID ? T("Debrid") : T("Direct"));
@@ -2627,8 +2625,7 @@ static void say(void) {
   size_t k = snprintf(t, sizeof t, "%s",
                       F.prefer ? T("Finding the closest source\xe2\x80\xa6") : T("Choosing the best stream"));
   if (F.n) {
-    snprintf(n, sizeof n, "%d", F.n);
-    k += snprintf(t + k, sizeof t - k, "  \xc2\xb7  %s", T1("{n} found", "n", n));
+    k += snprintf(t + k, sizeof t - k, "  \xc2\xb7  %s", Tn("{n} found", F.n));
   }
   if (slow && k < sizeof t) {
     snprintf(n, sizeof n, "%d", F.wait);
@@ -2679,6 +2676,52 @@ static int was_passed(const Stream *s) {
     if (passed[i] == h || (f && passed[i] == f))
       return 1;
   return 0;
+}
+static struct {
+  char vid[80];
+  int is;
+} left;
+int best_lang_left(const char *vid) {
+  return strcmp(left.vid, vid) ? BEST_LEFT_NONE : left.is;
+}
+static int first_usable_and_fresh(const Stream *s);
+static int stream_res(const Stream *s) { /* 0: not named */
+  char t[2048];
+  best_stream_info(s, t, sizeof t);
+  return res_n(best_res_of(t));
+}
+/* won: the source that will play. Only what is sure is said: one in the language that a person could still play by hand
+   (a thin torrent, a file the debrid service has yet to fetch) is neither */
+static void left_find(const Stream *won) {
+  snprintf(left.vid, sizeof left.vid, "%s", F.vid);
+  left.is = BEST_LEFT_NONE;
+  const TvCaps *c = best_caps() ? best_caps() : &FALLBACK;
+  if (!best_lang_known(F.langs.pri) || !strcmp(F.langs.pri, "eng") || best_lang_tier(won, &F.langs) < 2)
+    return;
+  const BestLangs *langs = curLangs;
+  const BestOrder *ord = curOrd;
+  int out = 0, lower = 0, other = 0, wonRes = stream_res(won);
+  for (int i = 0; i < F.n && F.all && !other; i++) { /* ("first" mode keeps only its candidate) */
+    const Stream *s = &F.all[i];
+    BestRate r;
+    if (!s->url[0] || sb_stream_is_limit(s) || best_lang_tier(s, &F.langs))
+      continue;
+    int res = stream_res(s);
+    if (was_skipped(s) || res > (c->maxRes ? c->maxRes : 1080)) {
+      out++;
+      continue;
+    }
+    curLangs = &F.langs;
+    curOrd = &F.ord;
+    int plays = first_usable_and_fresh(s) && rate(s, c, best_net_mbps(), F.dur, &r, NULL);
+    curLangs = langs;
+    curOrd = ord;
+    if (plays && !F.first && res && res < wonRes)
+      lower++;
+    else
+      other++; /* (it came second for something else: its size, its seeds, the line) */
+  }
+  left.is = other ? BEST_LEFT_NONE : lower ? BEST_LEFT_LOWER : out ? BEST_LEFT_UNPLAYED : BEST_LEFT_NONE;
 }
 static int first_usable_and_fresh(const Stream *s) {
   if (sb_stream_is_limit(s) || was_skipped(s) || was_passed(s))
@@ -2839,7 +2882,7 @@ static void decide(int force) {
       memset(&none, 0, sizeof none);
       const char *nm = subs_lang_name(F.langs.pri);
       snprintf(none.sum, sizeof none.sum, "%s",
-               T1("No stream in {lang}. Pick one from the list", "lang", nm ? T(nm) : F.langs.pri));
+               T1("No stream in {lang}. Pick one from the list", "lang", nm ? i18n_lang_said(nm) : F.langs.pri));
       F.fin = 1;
       BestDoneCb cb = F.cb;
       void *ud = F.ud;
@@ -2850,6 +2893,7 @@ static void decide(int force) {
       return;
     }
   }
+  left_find(b);
   F.fin = 1;
   char info[2048];
   best_stream_info(b, info, sizeof info);

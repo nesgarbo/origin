@@ -2,6 +2,8 @@
    the end), the focused category's settings on a see-through panel beside them; one accent highlight glides from
    row to row; switches flip with OK, choices drill in (the settings slide out to the left, the choices come in
    from the right); the accent blobs drift behind (app.c, shared with Search); a key-hint bar at the bottom. */
+#include "core/colrows.h"
+#include "core/colstore.h"
 #include "core/partyapp.h"
 #include "core/a11y.h"
 #include "core/seekpreview.h"
@@ -122,7 +124,7 @@ static const Opt OO[] = { { "true", "On" }, { "false", "Off" } };
 static int motion_reduced(void) { /* Appearance > Reduce motion (unset: the system's own setting) */
   return app_motion_reduced();
 }
-static const Opt SHOWO[] = { { "all", "All" }, { "mine", "My languages" } };
+static const Opt SHOWO[] = { { "all", "All languages" }, { "mine", "My languages" } };
 static const Opt ONLYO[] = { { "all", "Off" } }; /* Sources in these languages only: off, or the languages ticked */
 /* a desktop (#44): how far the player reads ahead, and the interface's size */
 static const Opt BUFA[] = { { "0", "Standard" }, { "300", "Up to 5 minutes" }, { "600", "Up to 10 minutes" } };
@@ -527,7 +529,8 @@ static Setting tabS[8]; /* (after the six switches: what a channel opens, not on
                           two addons or more) */
 static int ntabs = 6;
 #define HOME_ADDON_MAX 64 /* the addons with catalogues Home rows lists */
-static Setting homeS[4 + HOME_ADDON_MAX]; /* (whose rows, the collections, the addon, the order; then each addon) */
+static Setting homeS[4 + HOME_ADDON_MAX]; /* (whose rows, the collections, the addon, the order; then the collections'
+                                             ticks and each addon's) */
 static Setting catalogueS[2 + HOME_ADDON_MAX]; /* (the same of the Catalogue tab: the addon, the order; then each) */
 static Setting searchS[2]; /* where the results come from (with two sources or more), and their language */
 static Setting langS[2];
@@ -693,7 +696,7 @@ typedef struct {
   int n;
   HomeRow cat[HOME_CAT_MAX], ord[HOME_ORD_MAX];
   int catN, ordN, from;
-  unsigned gen, serial;
+  unsigned gen, serial, cols;
 } RowsPage;
 static RowsPage rowsPg[2] = { { ROWS_HOME, "homeAddon", "homeOrder", "homeOf_", "Put Home's rows in the order you want",
                                 .s = homeS, .n = 1 },
@@ -718,10 +721,16 @@ static RowsPage *rows_ticks_row(const Setting *o) {
 }
 static void rows_read(RowsPage *p) {
   static HomeRow now[HOME_CAT_MAX], ord[HOME_ORD_MAX];
-  if (p->gen && p->serial == store_serial())
+  static ColRow cols[COLROWS_MAX];
+  if (p->gen && p->serial == store_serial() && p->cols == colstore_gen())
     return;
+  colrows_check(p->at);
   p->serial = store_serial();
-  int n = sb_home_rows(p->at, now, HOME_CAT_MAX), no = sb_home_order(p->at, ord, HOME_ORD_MAX), f = sb_home_from();
+  p->cols = colstore_gen();
+  int n = colrows(p->at, cols, COLROWS_MAX), no = colrows_order(p->at, ord, HOME_ORD_MAX), f = sb_home_from();
+  for (int i = 0; i < n; i++)
+    colrow_home(&cols[i], &now[i]);
+  n += sb_home_rows(p->at, now + n, HOME_CAT_MAX - n);
   if (p->gen && f == p->from && n == p->catN && no == p->ordN && !memcmp(now, p->cat, (size_t)n * sizeof *now) &&
       !memcmp(ord, p->ord, (size_t)no * sizeof *ord))
     return;
@@ -735,11 +744,11 @@ static void rows_read(RowsPage *p) {
 static const Opt HFROM[] = { { "account", "Nuvio" }, { "here", "This device" } };
 static const Opt HMORE[] = { { "", "" } }; /* (a row that opens a page: its words are val_text's) */
 static void rows_opts(RowsPage *p) {
-  static Opt from[2][1 + HOME_ADDON_MAX];
+  static Opt from[2][2 + HOME_ADDON_MAX];
   static char ids[2][HOME_ADDON_MAX][LIVE_ID_MAX], names[2][HOME_ADDON_MAX][96];
   Opt *fr = from[p->at];
   char (*id)[LIVE_ID_MAX] = ids[p->at], (*nm)[96] = names[p->at];
-  int na = 0;
+  int na = 0, nf = 0, hasCols = 0;
   rows_read(p);
   p->n = 0;
   if (p->at == ROWS_HOME) {
@@ -761,16 +770,21 @@ static void rows_opts(RowsPage *p) {
       continue;
     snprintf(id[na], sizeof id[na], "%s", p->cat[i].addonId);
     snprintf(nm[na], sizeof nm[na], "%s", p->cat[i].addon);
-    fr[na + 1] = (Opt){ id[na], nm[na] };
+    if (!strcmp(id[na], COLROWS_ADDON))
+      hasCols = 1; /* (the collections: a page of ticks like an addon's, not one to take catalogues from) */
+    else
+      fr[++nf] = (Opt){ id[na], nm[na] };
     na++;
   }
-  if (na > 1)
-    set_s(&p->s[p->n++], p->addon, "Catalogues from", "The rows of every addon, or only one addon's", fr, na + 1, "");
+  if (hasCols && nf)
+    fr[++nf] = (Opt){ HOME_NO_ADDON, "None, only the collections" };
+  if (nf > 1)
+    set_s(&p->s[p->n++], p->addon, "Catalogues from", "The rows of every addon, or only one addon's", fr, nf + 1, "");
   if (p->ordN > 1)
     set_s(&p->s[p->n++], p->order, "Order of the rows", p->orderSays, HMORE, 1, "");
   const char *only = sb_home_addon(p->at);
   for (int i = 0; i < na; i++) {
-    if (*only && strcmp(only, id[i]))
+    if (*only && strcmp(only, id[i]) && strcmp(id[i], COLROWS_ADDON))
       continue;
     Setting *s = &p->s[p->n++];
     char k[sizeof s->k];
@@ -1677,7 +1691,7 @@ static void rank_name(char *b, size_t cap) { /* the language the rows speak of, 
   if (rank_orig())
     snprintf(b, cap, "%s", T("the original language"));
   else
-    snprintf(b, cap, "%s", val_text(&prefBase[PB_LANG], t, sizeof t));
+    snprintf(b, cap, "%s", i18n_lang_said(val_text(&prefBase[PB_LANG], t, sizeof t)));
 }
 static void rank_set(Setting *s, const char *lb, const char *ds) {
   snprintf(s->lb, sizeof s->lb, "%s", lb);
@@ -2684,6 +2698,24 @@ static void tabs_changed(const char *k) {
     board_anime_off();
 }
 /* A language choice and a late Auto locale both refresh text and rebuild the current Settings page. */
+/* The app's language was changed by hand. The sound and the subtitles keep theirs: the first start took them from the
+   device, so an English TV set to Spanish goes on in English. Told when both are still in one language that is not the
+   app's (Portuguese is one language here: sound has no code of Brazil's) */
+static int same_lang(const char *a, const char *b) {
+  char x[8];
+  const char *kin = subs_lang_fallback(subs_lang_canon(a, x, sizeof x));
+  return subs_lang_match(a, b) || (kin && subs_lang_match(kin, b));
+}
+static void media_langs_note(void) {
+  const char *audio = store_get("defaultAudioTrack", ""), *subs = store_get("subsLang", ""), *name;
+  char ui[8];
+  subs_lang_canon(i18n_lang(), ui, sizeof ui);
+  if (!*audio || strcmp(store_get("enableDefaultAudioTrack", "true"), "true") || !same_lang(audio, subs) ||
+      same_lang(audio, ui) || !(name = subs_lang_name(audio)))
+    return;
+  toast(T1("Sound and subtitles are still in {lang}: Settings \xe2\x80\xba Preferences", "lang", i18n_lang_said(name)),
+        7000, NULL);
+}
 void settings_reload_language(const char *lang) {
   i18n_init(plat_asset_dir(), lang);
   text_set_rtl(i18n_rtl());
@@ -2905,6 +2937,7 @@ static void set_val(Setting *o, const char *v, int dir) {
     if (strcmp(v, store_get("uiLang", "auto"))) {
       store_set("uiLang", v);
       settings_reload_language(v);
+      media_langs_note();
     }
     return;
   } /* the same place, in the new language */
@@ -2968,6 +3001,7 @@ static void set_val(Setting *o, const char *v, int dir) {
     search_forget(); /* the titles found so far are in the other language */
   if (!strcmp(o->k, "homeCollections")) {
     rows_changed(&rowsPg[ROWS_HOME]);
+    rows_refresh(); /* (their ticks and places come or go) */
     return;
   }
   if (!strncmp(o->k, "adOn_", 5)) {

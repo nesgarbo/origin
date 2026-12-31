@@ -239,6 +239,13 @@ void best_choose_cancel(unsigned tok);
 /* a stream that failed to play: left out of the next choices for half an hour, by its address and by its file
    (filename and size, when the addon gives them: the same file may come back under a new address) */
 void best_skip(const Stream *s);
+/* after a choice that names no wanted language: what became of the sources that do name it */
+enum { BEST_LEFT_NONE = 0, BEST_LEFT_LOWER, BEST_LEFT_UNPLAYED };
+/* LOWER: every one that plays here has a lower resolution, and came second; UNPLAYED: they were tried and failed, or
+   are above the screen's resolution. By the sources' names alone: the file that plays may have the language all the
+   same (its tracks tell). The choice for vid; NONE when it was another one, or when nothing is said of the language
+   (English: most name none) */
+int best_lang_left(const char *vid);
 int best_skipped(const Stream *s); /* best_skip() was told of it within that half hour */
 /* a stream that broke while it played: its link may have run out (a long pause), so only the address is left out the
    first time, and a fresh link to the same file may be chosen; broken again, as best_skip */

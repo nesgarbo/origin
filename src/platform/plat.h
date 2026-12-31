@@ -34,7 +34,7 @@ static inline int plat_keyboard_shown(void) {
 }
 #endif
 /* the kind of field the system keyboard types: its keys (an @ for an e-mail) and its Return key's name */
-enum { KB_TEXT, KB_SEARCH, KB_EMAIL, KB_NAME, KB_SECRET };
+enum { KB_TEXT, KB_SEARCH, KB_EMAIL, KB_NAME, KB_SECRET, KB_EMPTIED = 100 };
 /* Before the system keyboard opens (SDL_StartTextInput), or as it moves to another field: the text the field holds now,
    so that the keyboard shows it and edits it, not what an earlier field left there, and its kind. KB_SECRET gives the
    keyboard nothing to show or learn. Only where SB_UIKIT_KEYBOARD is set (iOS, tvOS: SDL's one hidden UITextField
@@ -48,6 +48,14 @@ static inline void plat_keyboard_field(const char *text, int kind) {
   (void)kind;
 }
 #endif
+/* the field being typed in was emptied by the app (a Clear button): without this the keyboard's word goes on, and what
+   is typed next is corrected and completed as the rest of a word that is gone */
+static inline void plat_keyboard_emptied(int kind) {
+#if SB_KEYBOARD_KINDS
+  kind = KB_EMPTIED; /* (the same field: it is only told to start again) */
+#endif
+  plat_keyboard_field("", kind);
+}
 #if SB_UIKIT_KEYBOARD
 /* a password typed in the system's own secure field, in a dialog of its own (the dialog's title, the password so far,
    its two buttons' words): 1 when it is up. plat_secret_poll then says 2 while it is, 1 with the text in out when Done
@@ -215,6 +223,8 @@ void plat_gesture_insets(int *left, int *top, int *right, int *bottom); /* the s
 /* the system's AirPlay button over the film's top row (target.h; iOS): its square at x, y, size in the canvas' units
    (canvasW wide), alpha 0 hides it. Called every frame; only a change reaches the system */
 void plat_route_picker(float x, float y, float size, float canvasW, float alpha);
+/* 1, once: the sound has just gone to an AirPlay device and the picture is still on this screen alone */
+int plat_route_sound_only(void);
 #endif
 /* the system took the finger away (Android's ACTION_CANCEL, which SDL reports as lifts): the platform pushes an SDL
    user event of this type, ahead of those lifts. 0 where there is none (it then never matches an event) */
@@ -242,7 +252,27 @@ int plat_edit_key(const SDL_KeyboardEvent *e);
 #if SB_MAC_MENU
 /* the Mac's menu bar (mac_ui.m): built once the language is known, kept in that language, and its choices that the app
    itself carries out come back one at a time through plat_menu_poll (0 when there is none) */
-enum { PM_SETTINGS = 1, PM_FULLSCREEN, PM_PASTE, PM_CUT, PM_COPY, PM_SELALL, PM_SEARCH, PM_CLOSE };
+enum {
+  PM_SETTINGS = 1,
+  PM_FULLSCREEN,
+  PM_PASTE,
+  PM_CUT,
+  PM_COPY,
+  PM_SELALL,
+  PM_SEARCH,
+  PM_CLOSE,
+  PM_PLAY,
+  PM_BACKW,
+  PM_FORW,
+  PM_NEXT_EP,
+  PM_PREV_EP,
+  PM_FASTER,
+  PM_SLOWER,
+  PM_MUTE,
+  PM_MINI,
+  PM_TAB = 100, /* ... and up: the bar's tab (app_menu_tab) */
+  PM_CONTINUE = 200 /* ... and up: the title at that place in Continue Watching (app_menu_continue) */
+};
 void plat_menu_init(void);
 int plat_menu_poll(void);
 /* the last scroll came from a trackpad or a Magic Mouse (fine steps), not a wheel's notches. While a film is open the

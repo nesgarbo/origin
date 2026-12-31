@@ -9,6 +9,10 @@
 /* a set replaced stays allocated until the next one: rows on screen may still point into it until they rebuild */
 static ColSet cur, old;
 static int loaded;
+static unsigned gen;
+unsigned colstore_gen(void) {
+  return gen;
+}
 static void file_path(char *out, size_t cap) {
   snprintf(out, cap, "%s/collections.json", plat_data_dir());
 }
@@ -46,6 +50,7 @@ int colstore_import(const char *json) {
   old = cur;
   cur = s;
   store_touch_lazy(); /* (the copy kept beside the state has them too: store.c) */
+  gen++;
   return n;
 }
 void colstore_clear(void) {
@@ -57,4 +62,5 @@ void colstore_clear(void) {
   old = cur;
   memset(&cur, 0, sizeof cur);
   store_touch_lazy();
+  gen++;
 }
