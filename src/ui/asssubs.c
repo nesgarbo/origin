@@ -3,23 +3,26 @@
    The thread: feeds libass the script header once and each event once (as the subtitle reader brings them), and renders
    only when what shows changes: at the next event start or end, after a seek, a new event that shows now, a new size;
    while an event with an animation (\t, \move, \k, \fad) shows, at the picture's rate, halved while a render takes over
-   20 ms (down to a quarter). Renders above 100 ms for 3 s straight give up, not counting the 5 s after opening or a
-   seek while libass's caches fill: the lines are drawn plain again (asssubs_too_slow). The blurs run in NEON on ARM
-   TVs (c/blur_template.h). A finished
+   20 ms (down to a quarter). Renders above 100 ms that come too late for 3 s straight give up, not counting the 5 s
+   after opening or a seek while libass's caches fill: the lines are drawn plain again (asssubs_too_slow). The blurs
+   run in NEON on ARM TVs (c/blur_template.h). A finished
    frame is handed over whole: its pieces copied tight (8-bit alpha, colour, place), or, when libass says only the
-   places moved, just the places.
+   places moved, just the places. One too large for the atlas goes as a single picture (ui/assflat.h).
 
    The main thread: puts a new frame's pieces in the atlas (pieces over 1000 px are cut in tiles), keeps them while the
    frame shows and draws one tinted quad each. Nothing runs while no styled track is open.
 
    Fonts: the file's own (its Matroska attachments, read once from the file, at most an eighth of the memory free and
    32 MB), else the bundled Inter (Noto Sans Arabic for Arabic, Persian and Urdu tracks) for every family the script
-   names. No system fonts are ever scanned. libass's caches are kept small (the weakest TVs have 512 MB). */
+   names. No system fonts are ever scanned. libass's caches are kept small on a TV with little memory (the
+   weakest have 512 MB). */
 #include "ui/asssubs.h"
+#include "ui/assflat.h"
 #include "ui/atlas.h"
 #include "ui/gfx.h"
 #include "core/fontfit.h"
 #include "core/net.h"
+#include "core/partread.h"
 #include "platform/plat.h"
 #include "platform/mem.h"
 #include "libass/ass.h"
@@ -33,6 +36,7 @@
 #include <stdarg.h>
 
 #define TILE 1000
+#define FLAT_PX (4LL * ATLAS_W * ATLAS_H) /* more than this is a single picture: the atlas has 10 pages for everything */
 static volatile double assRenderMs; /* the renders' running average, for Stats for nerds */
 double asssubs_render_ms(void) {
   return assRenderMs;
@@ -47,6 +51,7 @@ typedef struct {
   Piece *p;
   int n, posOnly;
   int fw, fh;
+  unsigned char *flat; /* the whole frame as one picture, and no pieces */
 } Frame;
 typedef struct Inst {
   pthread_t th;
@@ -74,7 +79,10 @@ static struct {
   AtlasSlot *s;
   int *ns;
   int fw, fh;
+  int flat; /* it is the picture in flatTex */
 } shown; /* the frame on screen: its pieces and their atlas slots (several per tiled piece) */
+static GLuint flatTex; /* kept while the track is open: a large sign comes and goes */
+static int flatW, flatH;
 static int failSaid;
 
 static double wall(void) {
@@ -89,6 +97,7 @@ static void frame_free(Frame *f) {
     for (int i = 0; i < f->n; i++)
       free(f->p[i].bm);
   free(f->p);
+  free(f->flat);
   free(f);
 }
 
@@ -129,7 +138,11 @@ static int read_at(NetRange *r, const char *url, long long at, long len, unsigne
   int st;
   *out = NULL;
   *got = 0;
-  return net_range_get(r, url, at, len, out, got, &total, &st, 15000) == NR_OK && *got > 0;
+  if (net_range_get(r, url, at, len, out, got, &total, &st, 15000) == NR_OK && *got > 0)
+    return 1;
+  free(*out); /* (what came before the time was up) */
+  *out = NULL;
+  return 0;
 }
 static int is_font(const char *name, const char *mime) {
   const char *e = strrchr(name, '.');
@@ -137,12 +150,13 @@ static int is_font(const char *name, const char *mime) {
          (e && (!strcasecmp(e, ".ttf") || !strcasecmp(e, ".otf") || !strcasecmp(e, ".ttc")));
 }
 /* read by a thread of their own (tens of files and megabytes at some seconds each on a slow stream), and handed to
-   libass, which is the renderer's alone, once they are all in */
+   libass, which is the renderer's alone, once they are all in; those read before a large one do not wait for it */
 typedef struct {
   Inst *A;
   long long at;
   pthread_t th;
-  int on, in; /* the thread is there; it has read them (under A->mu) */
+  int on, in; /* the thread is there; it has read them (under A->mu, as the rest from here on) */
+  int give; /* a large one is on its way: those that are here go first */
   struct FontFile {
     char name[256];
     unsigned char *d;
@@ -157,17 +171,58 @@ static int is_dead(Inst *A) {
   return d;
 }
 static int font_keep(FontLoad *L, const char *name, unsigned char *d, int len) {
+  pthread_mutex_lock(&L->A->mu);
   if (L->n % 16 == 0) {
     struct FontFile *f = realloc(L->f, (size_t)(L->n + 16) * sizeof *f);
-    if (!f)
+    if (!f) {
+      pthread_mutex_unlock(&L->A->mu);
       return 0;
+    }
     L->f = f;
   }
   struct FontFile *f = &L->f[L->n++];
   snprintf(f->name, sizeof f->name, "%s", name);
   f->d = d;
   f->len = len;
+  pthread_mutex_unlock(&L->A->mu);
   return 1;
+}
+/* what the film has buffered, seconds (-1: not known, or the track is closed: the reader is not to be touched then) */
+static double film_ahead(Inst *A) {
+  pthread_mutex_lock(&A->mu);
+  double b = A->dead ? -1 : mkv_buffered(A->mkv);
+  pthread_mutex_unlock(&A->mu);
+  return b;
+}
+static void fonts_first(FontLoad *L) { /* the fonts that are here, before the rest of a large one */
+  pthread_mutex_lock(&L->A->mu);
+  if (L->n) {
+    L->give = 1;
+    pthread_cond_signal(&L->A->cv);
+  }
+  pthread_mutex_unlock(&L->A->mu);
+}
+/* before each part of a font: 0 = stop, the track closed. The first MB of each comes at once; the rest of a large one
+   lets the film go first while little of it is buffered: less than 8 s, less than 3 once a minute went by so, and no
+   more after five minutes */
+typedef struct {
+  Inst *A;
+  FontLoad *L;
+  int parts, waited; /* (waited: tenths of a second, over all the fonts) */
+} FontPace;
+static int font_go(void *ud, int missed) {
+  FontPace *w = ud;
+  if (missed)
+    for (int i = 0; i < missed * 10 && !is_dead(w->A); i++)
+      nanosleep(&(struct timespec){ 0, 100000000 }, NULL);
+  else if (w->parts++ > 0) {
+    if (w->parts == 2)
+      fonts_first(w->L);
+    for (double b; !is_dead(w->A) && w->waited < 3000 && (b = film_ahead(w->A)) >= 0 && b < (w->waited < 600 ? 8 : 3);
+         w->waited++)
+      nanosleep(&(struct timespec){ 0, 100000000 }, NULL);
+  }
+  return !is_dead(w->A);
 }
 static void read_fonts(FontLoad *L) {
   Inst *A = L->A;
@@ -181,8 +236,9 @@ static void read_fonts(FontLoad *L) {
     return;
   unsigned char *b;
   long n;
-  int fonts = 0;
+  int fonts = 0, lost = 0;
   long long used = 0;
+  FontPace pace = { A, L, 0, 0 };
   if (!read_at(r, A->url, at, 16, &b, &n)) {
     net_range_free(r);
     return;
@@ -195,9 +251,19 @@ static void read_fonts(FontLoad *L) {
     net_range_free(r);
     return;
   }
-  long long p = at + il + sl, end = p + sz;
-  while (p < end && !is_dead(A)) {
-    if (!read_at(r, A->url, p, 4096, &b, &n))
+  long long first = at + il + sl, p = first, end = p + sz;
+  int large = 0, late = 0; /* the large ones come after all the others, wherever they are in the file */
+  while (!is_dead(A)) {
+    if (p >= end) {
+      if (late || !large)
+        break;
+      late = 1;
+      p = first;
+    }
+    int ok = 0;
+    for (int k = 0; k < 3 && !ok && (!k || font_go(&pace, k)); k++)
+      ok = read_at(r, A->url, p, 4096, &b, &n);
+    if (!ok)
       break; /* an AttachedFile's head: name, type, then its data */
     int al = ebml_id(b, (int)n, 0, &id), as = al ? ebml_size(b, (int)n, al, &sz) : 0;
     if (!al || !as) {
@@ -229,23 +295,27 @@ static void read_fonts(FontLoad *L) {
         o = d + (int)cs;
       }
     free(b);
-    if (dataAt > 0 && dataLen > 0 && dataLen < (24 << 20) && is_font(name, mime) && used + dataLen <= cap) {
-      unsigned char *f;
-      long got;
-      if (read_at(r, A->url, dataAt, (long)dataLen, &f, &got) && got == dataLen &&
-          font_keep(L, name, f, (int)dataLen)) {
+    int font = dataAt > 0 && dataLen > 0 && dataLen < (24 << 20) && is_font(name, mime), later = dataLen > PART_BYTES;
+    if (font && later && !late)
+      large = 1;
+    else if (font && later == late && used + dataLen <= cap) {
+      pace.parts = 0;
+      unsigned char *f = part_read(r, A->url, dataAt, (long)dataLen, font_go, &pace);
+      if (f && font_keep(L, name, f, (int)dataLen)) {
         used += dataLen;
         fonts++;
-      } else
+      } else {
         free(f);
+        lost++;
+      }
     }
     if (fileEnd <= p)
       break;
     p = fileEnd;
   }
   net_range_free(r);
-  fprintf(stderr, "[ass] %d font(s) from the file, %.1f MB (at most %.0f MB here)\n", fonts, used / 1048576.0,
-          cap / 1048576.0);
+  fprintf(stderr, "[ass] %d font(s) from the file, %.1f MB (at most %.0f MB here)%s\n", fonts, used / 1048576.0,
+          cap / 1048576.0, lost && !is_dead(A) ? ", some could not be read" : "");
 }
 static void *font_thread(void *arg) {
   FontLoad *L = arg;
@@ -257,22 +327,29 @@ static void *font_thread(void *arg) {
   pthread_mutex_unlock(&L->A->mu);
   return NULL;
 }
-/* the thread's end (it stops at the file it is reading), its fonts given to `lib` when there is one; how many */
+/* those that are here, given to `lib` when there is one; how many */
+static int fonts_take(FontLoad *L, ASS_Library *lib) {
+  pthread_mutex_lock(&L->A->mu);
+  struct FontFile *f = L->f;
+  int n = L->n;
+  L->f = NULL;
+  L->n = L->give = 0;
+  pthread_mutex_unlock(&L->A->mu);
+  for (int i = 0; i < n; i++) {
+    if (lib)
+      ass_add_font(lib, f[i].name, (char *)f[i].d, f[i].len);
+    free(f[i].d); /* (libass keeps its own copy) */
+  }
+  free(f);
+  return n;
+}
+/* the thread's end (it stops at the part it is reading) and the fonts nobody took yet */
 static int fonts_end(FontLoad *L, ASS_Library *lib) {
   if (!L->on)
     return 0;
   pthread_join(L->th, NULL);
   L->on = 0;
-  int n = L->n;
-  for (int i = 0; i < n; i++) {
-    if (lib)
-      ass_add_font(lib, L->f[i].name, (char *)L->f[i].d, L->f[i].len);
-    free(L->f[i].d); /* (libass keeps its own copy) */
-  }
-  free(L->f);
-  L->f = NULL;
-  L->n = 0;
-  return n;
+  return fonts_take(L, lib);
 }
 
 /* ---- the thread ---- */
@@ -284,10 +361,17 @@ static void ass_log(int level, const char *fmt, va_list va, void *ud) {
   vsnprintf(b, sizeof b, fmt, va);
   fprintf(stderr, "[ass] libass: %s\n", b);
 } /* errors and warnings only */
+typedef struct {
+  ASS_Track *tr;
+  double t; /* the film's time */
+  int shows; /* one that came shows at t */
+} Feed;
 static void feed(void *ud, const char *ev, double s, double e) {
+  Feed *f = ud;
   if (getenv("SB_ASS_EVLOG"))
     fprintf(stderr, "[ass] event %.2f-%.2f %.60s\n", s, e, ev);
-  ass_process_chunk((ASS_Track *)ud, (char *)ev, (int)strlen(ev), (long long)llround(s * 1000),
+  f->shows |= s <= f->t && f->t < e;
+  ass_process_chunk(f->tr, (char *)ev, (int)strlen(ev), (long long)llround(s * 1000),
                     (long long)llround((e - s) * 1000));
 }
 /* the app's own font for lines whose font the film does not bring, with the height of the one they were written for
@@ -370,12 +454,16 @@ static void *run(void *arg) {
     pthread_mutex_unlock(&A->mu);
     goto out;
   }
-  ass_set_cache_limits(rd, 800, 12);
+  /* A sign can be a picture of 3,800 drawn shapes that comes and goes, and drawing it takes 90 MB of them at once, kept
+     or not. Kept, it takes a TV a quarter of a second when it is back, not one and a half */
+  int mem = plat_mem_total_mb(), keep = mem >= 800 ? mem / 20 : 12;
+  ass_set_cache_limits(rd, mem >= 800 ? 10000 : 800, keep < 96 ? keep : 96);
   ass_set_hinting(rd, ASS_HINTING_NONE);
   ass_set_shaper(rd, ASS_SHAPING_COMPLEX);
   int fontsAsked = 0;
   long long attach = -1;
   unsigned cursor = 0, gen = ~0u;
+  Feed events = { .tr = tr };
   int haveHeader = 0, captions = 0, fw = 0, fh = 0, vw = 0, vh = 0;
   float scale = 0, lastX = 0, lastY = 0, lastW = 0, lastH = 0, lastRaise = 0;
   long long nextAt = -1, lastNow = -1;
@@ -398,7 +486,7 @@ static void *run(void *arg) {
     unsigned g = A->gen;
     int nfw = A->fw, nfh = A->fh, nvw = A->vw, nvh = A->vh;
     float nsc = A->scale, vx = A->vx, vy = A->vy, vww = A->vww, vhh = A->vhh, nraise = A->raise;
-    int fed = 0, fontsIn = fonts.in;
+    int fed = 0, fontsIn = fonts.in, fontsGive = fonts.give;
     if (!haveHeader && mkv_listed(A->mkv)) {
       mkv_style(A->mkv, A->track, 1);
       char *h = mkv_track_header(A->mkv, A->track);
@@ -410,8 +498,10 @@ static void *run(void *arg) {
       haveHeader = 1;
       attach = mkv_attachments_at(A->mkv);
     }
+    events.t = t;
+    events.shows = 0;
     if (haveHeader)
-      fed = mkv_events_since(A->mkv, A->track, &cursor, feed, tr); /* (under the reader's own lock, quick) */
+      fed = mkv_events_since(A->mkv, A->track, &cursor, feed, &events); /* (under the reader's own lock, quick) */
     pthread_mutex_unlock(&A->mu);
     if (!haveHeader || nfw <= 0) {
       pthread_mutex_lock(&A->mu);
@@ -435,7 +525,7 @@ static void *run(void *arg) {
       fonts.at = attach;
       fonts.on = attach >= 0 && !pthread_create(&fonts.th, NULL, font_thread, &fonts);
     }
-    if (fontsIn && fonts_end(&fonts, lib)) {
+    if (fontsIn ? fonts_end(&fonts, lib) : fontsGive ? fonts_take(&fonts, lib) : 0) {
       ass_set_fonts(rd, font, fam, ASS_FONTPROVIDER_NONE, NULL, 1);
       gen = ~0u;
     }
@@ -477,8 +567,10 @@ static void *run(void *arg) {
     long long now = llround(t * 1000);
     int jumped = lastNow >= 0 && now < lastNow - 50; /* (seeks come as a new gen) */
     int force = g != gen || resized || jumped || lastNow < 0, need;
-    if (force || fed)
-      need = 1; /* (a new event may show now) */
+    if (fed && !force && !(nextAt >= 0 && now >= nextAt))
+      nextAt = next_change(tr, now, &anim); /* (one that came may be the next to start) */
+    if (force || events.shows)
+      need = 1;
     else if (!playing)
       need = 0;
     else if (anim)
@@ -507,11 +599,13 @@ static void *run(void *arg) {
       if (changed) {
         Frame *f = calloc(1, sizeof *f);
         int cnt = 0;
+        if (assflat_px(im) > FLAT_PX && (f->flat = assflat(im, fw, fh)))
+          im = NULL;
         for (ASS_Image *i = im; i; i = i->next)
           if (i->w > 0 && i->h > 0)
             cnt++;
         f->p = calloc(cnt ? cnt : 1, sizeof *f->p);
-        f->posOnly = changed == 1;
+        f->posOnly = changed == 1 && !f->flat;
         f->fw = fw;
         f->fh = fh;
         for (ASS_Image *i = im; i; i = i->next) {
@@ -578,11 +672,12 @@ static void *run(void *arg) {
         warmGen = g;
         warmAt = wall();
       } /* (a seek or a new size: its caches warm up again) */
-      if (ms > 100 && wall() - warmAt > 5) {
+      /* (a still one is slow only when it is over, or another has begun, by the time it is drawn) */
+      if (ms > 100 && (anim || (nextAt >= 0 && now + ms >= nextAt)) && wall() - warmAt > 5) {
         if (!slowSince)
           slowSince = wall();
         else if (wall() - slowSince > 3) {
-          fprintf(stderr, "[ass] renders over 100 ms for 3 s: plain lines from now on\n");
+          fprintf(stderr, "[ass] renders over 100 ms and too late for 3 s: plain lines from now on\n");
           pthread_mutex_lock(&A->mu);
           A->fail = 1;
           pthread_mutex_unlock(&A->mu);
@@ -715,6 +810,9 @@ void asssubs_open(MkvSession *mkv, int n, const char *url, const char *lang) {
 }
 void asssubs_close(void) {
   shown_clear();
+  if (flatTex)
+    gfx_tex_free(flatTex);
+  flatTex = 0;
   if (!cur)
     return;
   Inst *A = cur;
@@ -808,15 +906,27 @@ void asssubs_tick(double t, int playing, double fps, float vx, float vy, float v
   shown.p = f->p;
   shown.fw = f->fw;
   shown.fh = f->fh;
+  if (f->flat) {
+    if (flatTex && flatW == f->fw && flatH == f->fh)
+      gfx_tex_update(flatTex, f->flat, 0, 0, flatW, flatH, 4);
+    else {
+      if (flatTex)
+        gfx_tex_free(flatTex);
+      flatTex = gfx_tex_create(f->flat, flatW = f->fw, flatH = f->fh, 4, 1);
+    }
+    shown.flat = 1;
+  }
   f->p = NULL;
   f->n = 0;
-  free(f);
+  frame_free(f);
   shown.s = calloc(shown.n ? shown.n * 4 : 1, sizeof *shown.s);
   shown.ns = calloc(shown.n ? shown.n : 1, sizeof *shown.ns);
   for (int i = 0; i < shown.n; i++)
     upload(i);
 }
 void asssubs_draw(void) {
+  if (cur && shown.flat)
+    gfx_image(flatTex, 0, 0, SB_W, SB_H, 0, 0xFFFFFFFF, 0, 0, 1, 1);
   if (!cur || !shown.n || shown.fw <= 0)
     return;
   float kx = SB_W / shown.fw, ky = SB_H / shown.fh;
