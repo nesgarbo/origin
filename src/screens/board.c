@@ -105,6 +105,7 @@ typedef struct {
   int lazyHome;
   uintptr_t homeRequest;
   double pageAt;
+  int pageFails;
   /* a collection's row: tiles, not titles (no Item, so no details, trailer or hold menu come near them) */
   const ColFolder *tiles;
   int ntiles;
@@ -2880,9 +2881,10 @@ static void on_page(ItemList *l, int more, void *ud) {
   }
   r->paging = 0; /* the row was filled again meanwhile */
   if (!l) {
-    r->pageAt = app_now() + 10;
+    r->pageAt = app_now() + page_wait(r->pageFails++);
     return;
   }
+  r->pageFails = 0;
   int add = 0;
   Item *grow = realloc(r->items.items, (size_t)(r->items.n + l->n) * sizeof(Item));
   if (grow) {

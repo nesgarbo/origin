@@ -2195,7 +2195,7 @@ static void scan_lost(MkvSession *s, long long abs) {
   s->cur.on = 0;
   s->lostN = abs == s->lostAt ? s->lostN + 1 : 1;
   s->lostAt = abs;
-  s->lostUntil = s->lostN > 1 ? mono() + fmin(5.0 * (s->lostN - 1), 60) : 0;
+  s->lostUntil = s->lostN > 1 ? mono() + fmin(5.0 * (s->lostN - 1), 10) : 0;
   if (s->lostN == LOST_MAX)
     fprintf(stderr, "[mkv] nothing readable at byte %lld: no lines from there on, asked again now and then\n", abs);
   unlock(s);

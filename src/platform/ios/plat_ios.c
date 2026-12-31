@@ -255,7 +255,7 @@ void plat_safe_area(int *top, int *bottom, int *left, int *right) {
 int plat_open_url(const char *url) {
   char own[700];
   const char *port = strncmp(url, "http://", 7) ? NULL : strchr(url + 7, ':');
-  if (port && strstr(port, "/t/")) {
+  if (port && !strncmp(port + 1 + strspn(port + 1, "0123456789"), "/t/", 3)) {
     snprintf(own, sizeof own, "http://127.0.0.1%s", port);
     fprintf(stderr, "[open] a page of the app\n");
     return ios_ui_open_page(sw, own);

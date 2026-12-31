@@ -23,6 +23,7 @@ static struct {
   ItemList items;
   int idx, loading, empty, paging, more, skipAt;
   double loadT0, pageAt;
+  int pageFails;
   struct {
     float x, y;
     int shown;
@@ -46,9 +47,10 @@ static void on_page(ItemList *l, int more, void *ud) {
       G.empty = 1;
       G.more = 0;
     } else
-      G.pageAt = app_now() + 10;
+      G.pageAt = app_now() + page_wait(G.pageFails++);
     return;
   }
+  G.pageFails = 0;
   int wasLoading = G.loading;
   Item *a = realloc(G.items.items, (G.items.n + l->n + 1) * sizeof(Item));
   if (!a) {

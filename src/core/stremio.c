@@ -2987,6 +2987,7 @@ static void on_up_meta(cJSON *m, void *ud) {
   }
   up_settle();
 }
+static time_t cwDue;
 static void up_ask(const char *id, time_t gap) {
   if (!id[0])
     return;
@@ -2995,8 +2996,12 @@ static void up_ask(const char *id, time_t gap) {
   for (int i = 0; i < UP_ASKED; i++) {
     if (upAsked[i].id[0] && !strcmp(upAsked[i].id, id)) {
       at = i;
-      if (now - upAsked[i].at < gap)
+      if (now - upAsked[i].at < gap) {
+        time_t due = upAsked[i].at + gap; /* (cwDue holds one time only: this one again) */
+        if (upAsked[i].silent && (!cwDue || due < cwDue))
+          cwDue = due;
         return;
+      }
       break;
     }
     if (upAsked[i].at < upAsked[at].at)

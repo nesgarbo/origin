@@ -63,6 +63,7 @@ static struct {
   VidList l;
   int skip, more, paging;
   double at, pageAt;
+  int pageFails;
 } F;
 static unsigned long long mix(unsigned long long h, const char *s) {
   for (; *s; s++)
@@ -93,9 +94,10 @@ static void page_done(ItemList *l, int more) {
   F.l.loading = 0;
   if (!l || l->total < 0) {
     F.l.failed = first;
-    F.pageAt = app_now() + 10;
+    F.pageAt = app_now() + page_wait(F.pageFails++);
     F.more = !first && F.more;
   } else {
+    F.pageFails = 0;
     int n = list_add(&F.l, l);
     (void)more; /* (hasMore is not believed: the channels addon says false with hundreds to come) */
     F.skip += l->total;

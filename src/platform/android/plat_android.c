@@ -170,7 +170,7 @@ void plat_window_size(int *w, int *h, Uint32 *flags) {
   *flags = SDL_WINDOW_OPENGL |
            (getenv("SB_FORM") && strcmp(getenv("SB_FORM"), "tv") ? SDL_WINDOW_RESIZABLE : SDL_WINDOW_FULLSCREEN);
 }
-extern int android_typed; /* a real keyboard has typed (bridge_android.c) */
+extern int android_typed; /* this Backspace is of a real keyboard that has typed (bridge_android.c) */
 int plat_map_key(const SDL_KeyboardEvent *e) {
   switch (e->keysym.scancode) {
   case SDL_SCANCODE_AC_BACK:

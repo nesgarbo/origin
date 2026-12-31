@@ -7,6 +7,7 @@ on:
     paths:
       - "packaging/android/**"
       - "tools/ci/android-java.sh"
+      - "tools/android/build-apk.sh"
       - "tools/native-versions.sh"
       - ".github/workflows/android-java.yml"
 

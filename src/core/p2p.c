@@ -1225,8 +1225,14 @@ void p2p_pump(void) {
     uint64_t size = idx >= 0 ? files[idx].size : 0;
     if (idx >= 0 && R.want < 0) {
       const char *b = strrchr(files[idx].path, '/');
+      /* (no season is known and the pack has this episode of several: it may be another one's) */
+      int which = R.season < 0 ? epfile_said(files[idx].path, R.episode) : -1, more = 0;
+      for (int i = 0; which >= 0 && i < n && !more; i++) {
+        int sn = epfile_said(files[i].path, R.episode);
+        more = sn >= 0 && sn != which;
+      }
       pack_is(R.ih, !(R.name[0] && !strcasecmp(b ? b + 1 : files[idx].path, R.name)) &&
-                        epfile_rank(files[idx].path, R.season, R.episode) <= 0);
+                        (more || epfile_rank(files[idx].path, R.season, R.episode) <= 0));
     }
     free(files);
     if (idx < 0) {

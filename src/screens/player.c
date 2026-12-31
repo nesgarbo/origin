@@ -651,6 +651,7 @@ static struct {
   int audioFileListed, audioNativeCount, audioFilePick;
   int assPlain; /* styled subtitles were too slow here: plain for the rest of this film */
   double lastSave;
+  int sleptLoading; /* the computer slept while it loaded */
   int marked;
   char aspect[8];
   const char *res;
@@ -875,6 +876,8 @@ void player_away_save(int leaving) {
 }
 int player_sleep(void) {
   VidState s = video_state();
+  if (P.open && !P.closing && !P.live && !P.failed)
+    P.sleptLoading = 1;
   if (!P.open || P.closing || !P.live || (s != VID_PLAYING && s != VID_BUFFERING))
     return 0;
   video_pause();
@@ -10117,6 +10120,10 @@ void player_tick(float dt) {
       P.steadyAt = now_();
     if ((P.steadyAt && now_() - P.steadyAt > 0.35) || now_() - P.liveT0 > 15) {
       P.live = 1;
+      if (P.sleptLoading) { /* (the lid was closed while it loaded: it waits for the viewer) */
+        P.sleptLoading = 0;
+        video_pause();
+      }
       pg_ask();
       fprintf(stderr, "[player] picture running after %.1f s\n", now_() - P.liveT0);
       say_resume();

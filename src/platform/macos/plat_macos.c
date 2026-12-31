@@ -376,7 +376,7 @@ void plat_safe_area(int *top, int *bottom, int *left, int *right) {
 }
 /* a link in the default browser (the update's DMG, a support page) */
 int plat_open_url(const char *url) {
-  if (strncmp(url, "https://", 8))
+  if (strncmp(url, "https://", 8) && strncmp(url, "http://", 7))
     return 0;
   pid_t pid;
   char *argv[] = { "/usr/bin/open", (char *)url, NULL };

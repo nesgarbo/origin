@@ -215,6 +215,23 @@ int main(void) {
     check(P[i].path[P[i].want], played(""), P[i].want);
     check("... found by the episode, or known to be wrong", p2p_pack_wrong(TORRENT "?"), P[i].want == 3);
   }
+  /* an anime's episode without a season: a pack that has it in one season is right, one of several may play another's
+   */
+  static const char *const TWO[] = { "Show/S01E05.mkv", "Show/S01E06.mkv", "Show/S02E05.mkv", "Show/S02E06.mkv" };
+  for (int one = 0; one < 2; one++) {
+    for (int k = 0; k < 4; k++)
+      snprintf(list[k].path, sizeof list[k].path, "%s", one && k > 1 ? "Show/extras.mkv" : TWO[k]);
+    p2p_episode(-1, 5, NULL);
+    check("an episode without a season is played", played("") >= 0, 1);
+    check(one ? "... of one season: the pack is right" : "... of two seasons: not sure", p2p_pack_wrong(TORRENT "?"),
+          !one);
+  }
+  for (int k = 0; k < 4; k++)
+    snprintf(list[k].path, sizeof list[k].path, "%s",
+             k == 0   ? "Film.mkv"
+             : k == 1 ? "Sample.mkv"
+             : k == 2 ? "Film 2.mkv"
+                      : "Film 3.mkv");
   p2p_episode(1, 1, NULL);
   check("a file named by the addon goes first", played("2"), 2);
   check("... and the episode is forgotten after it", played(""), 3);

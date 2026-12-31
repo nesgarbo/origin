@@ -453,12 +453,17 @@ JNIEXPORT void JNICALL Java_tv_stremioorigin_app_MainActivity_nativeLink(JNIEnv 
   app_link(s);
   (*e)->ReleaseStringUTFChars(e, url, s);
 }
+/* the Backspace that comes now is of the keyboard that has typed (else it is a remote's Back, plat_android.c) */
+int android_typed;
+JNIEXPORT void JNICALL Java_tv_stremioorigin_app_MainActivity_nativeErases(JNIEnv *e, jclass c, jboolean yes) {
+  (void)e;
+  (void)c;
+  __atomic_store_n(&android_typed, yes ? 1 : 0, __ATOMIC_RELAXED);
+}
 /* MainActivity.typed: a character of a real keyboard, on the UI thread. While a field has the system's keyboard SDL
    sends it itself; else it goes in as the same event (SDL_PushEvent is thread-safe and takes it though text input is
    off) */
-int android_typed;
-JNIEXPORT void JNICALL Java_tv_stremioorigin_app_MainActivity_nativeTyped(JNIEnv *e, jclass c, jstring text,
-                                                                          jboolean letters) {
+JNIEXPORT void JNICALL Java_tv_stremioorigin_app_MainActivity_nativeTyped(JNIEnv *e, jclass c, jstring text) {
   (void)c;
   if (!text || SDL_IsTextInputActive())
     return;
@@ -469,8 +474,6 @@ JNIEXPORT void JNICALL Java_tv_stremioorigin_app_MainActivity_nativeTyped(JNIEnv
   SDL_zero(ev);
   ev.type = SDL_TEXTINPUT;
   SDL_strlcpy(ev.text.text, s, sizeof ev.text.text);
-  if (letters || !SDL_isdigit((unsigned char)s[0])) /* (a remote has digits too) */
-    __atomic_store_n(&android_typed, 1, __ATOMIC_RELAXED);
   (*e)->ReleaseStringUTFChars(e, text, s);
   SDL_PushEvent(&ev);
 }

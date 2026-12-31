@@ -492,6 +492,8 @@ static void start_load(const char *u, double at) {
   S.st = VID_LOADING;
   S.paused = pauseWanted;
   loadAt = SDL_GetTicks();
+  if (strcmp(url, u)) /* (another file: a track number chosen in the last one would go before alang) */
+    set_str("aid", "auto");
   snprintf(url, sizeof url, "%s", u);
   char logHost[160];
   fprintf(stderr, "[video] load %s%s\n", log_url(u, logHost, sizeof logHost), at > 0 ? " (from a position)" : "");

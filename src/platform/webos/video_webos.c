@@ -1739,7 +1739,7 @@ void video_pump(void) {
   if (S.died) {
     S.died = 0;
     died = 1;
-    pos = resume.on && resume.at > 1 ? resume.at : S.pos;
+    pos = resume.on && resume.at > 1 && seekTarget < 0 ? resume.at : S.pos; /* (a jump made meanwhile is in S.pos) */
     dur = S.dur;
     aud = S.curAud;
     txt = S.curTxt;

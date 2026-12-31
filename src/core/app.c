@@ -1949,7 +1949,7 @@ void app_open_external(const char *url, const char *name) {
     return;
   } /* a phone: its own browser */
 #if SB_WINDOWED
-  if (!strncmp(url, "https://", 8) && plat_open_url(url))
+  if ((!strncmp(url, "https://", 8) || !strncmp(url, "http://", 7)) && plat_open_url(url))
     return; /* a computer's too; the code when there is none */
 #endif
   char nm[120];

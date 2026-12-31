@@ -505,14 +505,18 @@ public class MainActivity extends SDLActivity {
             e = new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), m, e.getRepeatCount(), e.getMetaState(), e.getDeviceId(), e.getScanCode(), e.getFlags(), InputDevice.SOURCE_KEYBOARD);
         if (!touch && !pad && e.getAction() == KeyEvent.ACTION_DOWN && isTextInputEvent(e))
             typed(e);
+        if (m == KeyEvent.KEYCODE_DEL && typedBy != NOBODY && e.getAction() == KeyEvent.ACTION_DOWN)
+            try { nativeErases(e.getDeviceId() == typedBy); } catch (UnsatisfiedLinkError x) { /* the native library is not loaded */ }
         return super.dispatchKeyEvent(e);
     }
 
     /* A letter of a real keyboard on a TV. SDL drops text while no field has the system's keyboard, so Search never got
        it: the native side takes it then (and leaves it to SDL while a field has that keyboard). An accent key waits for
        its letter. */
-    static native void nativeTyped(String text, boolean letters);
-    private int accent;
+    static native void nativeTyped(String text);
+    static native void nativeErases(boolean yes); // whether the Backspace that follows deletes: only that of the keyboard that has typed
+    private static final int NOBODY = Integer.MIN_VALUE;
+    private int accent, typedBy = NOBODY;
     private void typed(KeyEvent e) {
         int c = e.getUnicodeChar();
         if ((c & KeyCharacterMap.COMBINING_ACCENT) != 0) { accent = c & KeyCharacterMap.COMBINING_ACCENT_MASK; return; }
@@ -524,7 +528,8 @@ public class MainActivity extends SDLActivity {
         if (c < ' ' || c == 127) return;
         InputDevice d = e.getDevice(); // (a remote may have digits; one with letters too is a keyboard)
         boolean letters = d != null && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
-        try { nativeTyped(new String(Character.toChars(c)), letters); } catch (UnsatisfiedLinkError x) { /* the native library is not loaded */ }
+        if (letters || !(c >= '0' && c <= '9')) typedBy = e.getDeviceId();
+        try { nativeTyped(new String(Character.toChars(c))); } catch (UnsatisfiedLinkError x) { /* the native library is not loaded */ }
     }
 
     static String exitReason(int r) {

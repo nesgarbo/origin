@@ -75,6 +75,15 @@ static inline int epfile_season(const char *name, const char *end, int season) {
   }
   return sn;
 }
+/* the season a name gives with this episode (S02E05: 2), -1 for none */
+static inline int epfile_said(const char *name, int ep) {
+  const char *s = strrchr(name, '/') ? strrchr(name, '/') + 1 : name;
+  int sn, n;
+  for (const char *p = s; *p; p++)
+    if (!epfile_an(s, p - 1) && epfile_both(p, &sn, &n) && n == ep)
+      return sn;
+  return -1;
+}
 /* 2: it is (S01E05, S01E04-E06, "Episode 5", " - 05"); 1: it may be, the number stands alone in it; 0: nothing says so.
    season < 0: none is known (anime). A name without an "S01E05" is of the season named before the number, else of
    the first. A sample is none, nor an archive of subtitles */

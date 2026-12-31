@@ -171,6 +171,10 @@ static unsigned long long ms_now(void) { /* monotonic, any thread */
   return (unsigned long long)t.tv_sec * 1000 + (unsigned long long)(t.tv_nsec / 1000000);
 }
 /* ---- requests ------------------------------------------------------------------------------- */
+typedef struct { /* when a request set out, and its handle (on_socket) */
+  unsigned long long at;
+  CURL *c;
+} SetOut;
 typedef struct Req {
   unsigned id;
   char *url, *hdr, *post, *ctype, *method;
@@ -195,7 +199,7 @@ typedef struct Req {
   long maxAge; /* the answer's Cache-Control in seconds, -1 when it has none (net_answer_age) */
   struct curl_slist *res; /* CURLOPT_RESOLVE for this transfer (fix_apply), freed with it */
   unsigned long long qAt; /* ms_now() when it was queued */
-  unsigned long long began; /* ... and when it set out */
+  SetOut began; /* ... and when it set out */
   double waitMs; /* how long it waited for a worker (for the [net] lines) */
   int spare; /* made from the reserve (no memory for a new record): given back, not freed */
   struct Req *next;
@@ -360,7 +364,8 @@ static int keepSlots, keepConns;
 static unsigned connGen; /* atomic: moves when one was given up so: the other kept ones are not trusted either */
 static int slowFresh; /* the slow lane's thread: this many requests more do not take a kept connection */
 static int on_socket(void *ud, curl_socket_t fd, curlsocktype why) {
-  const unsigned long long *began = ud;
+  const SetOut *began = ud;
+  long hops = 0;
 #if defined(_WIN32)
   DWORD s = SILENT_MS / 1000;
   setsockopt(fd, IPPROTO_TCP, 5 /* TCP_MAXRT */, (const char *)&s, sizeof s);
@@ -372,15 +377,20 @@ static int on_socket(void *ud, curl_socket_t fd, curlsocktype why) {
   setsockopt(fd, IPPROTO_TCP, 18 /* TCP_USER_TIMEOUT */, &ms, sizeof ms);
 #endif
   (void)why;
-  if (began && ms_now() - *began >= SILENT_MS - 500) { /* a new one only now: the first try was on a dead one */
+  if (began)
+    f_easy_getinfo(began->c, CURLINFO_REDIRECT_COUNT, &hops);
+  /* a new one only now: the first try was on a dead one (unless that one answered, with another address) */
+  if (began && !hops && ms_now() - began->at >= SILENT_MS - 500) {
     __atomic_add_fetch(&connGen, 1, __ATOMIC_RELAXED);
     fprintf(stderr, "[net] a kept connection was dead: the others are made anew\n");
   }
   return 0;
 }
-static void silent_limit(CURL *c, const unsigned long long *began) { /* began: when the request set out, or NULL */
+static void silent_limit(CURL *c, SetOut *began) { /* began: when the request set out, or NULL */
   f_easy_setopt(c, CURLOPT_SOCKOPTFUNCTION, on_socket);
   f_easy_setopt(c, CURLOPT_SOCKOPTDATA, (void *)began);
+  if (began)
+    began->at = ms_now(), began->c = c;
 }
 static void keep_limits(void) {
   int mb = plat_mem_total_mb(), lowMemory = mb > 0 && mb < 1200;
@@ -866,7 +876,6 @@ static int prepare(CURL *c, Req *r, struct curl_slist **hs) {
   f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
   f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
   f_easy_setopt(c, CURLOPT_TIMEOUT_MS, r->timeoutMs > 0 ? r->timeoutMs : 20000L);
-  r->began = ms_now();
   silent_limit(c, &r->began);
   f_easy_setopt(c, CURLOPT_USERAGENT, ua());
   if (!r->size)
@@ -1934,7 +1943,7 @@ static unsigned char *fetch_sync_once(const char *url, const char *hdr, const vo
   f_easy_setopt(c, CURLOPT_MAXREDIRS, 8L);
   f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
   f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
-  unsigned long long began = ms_now();
+  SetOut began;
   silent_limit(c, &began);
   f_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeoutMs);
   f_easy_setopt(c, CURLOPT_USERAGENT, ua());
