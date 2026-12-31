@@ -7,4 +7,5 @@
 void nowplaying_init(void); /* once, after the window: the audio session and the command handlers */
 /* every frame, on the app thread: the queued commands run, and the state is told when it changed */
 void nowplaying_tick(int away);
+int video_apple_paused(void); /* video_apple.c: the viewer paused it, also while it still loads */
 #endif

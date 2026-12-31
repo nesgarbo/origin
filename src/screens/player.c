@@ -36,6 +36,9 @@
 #include "core/upnext.h"
 #include "core/utf8fit.h"
 #include "core/video.h"
+#if SB_NOWPLAYING && defined(__APPLE__)
+#include "platform/apple/nowplaying_queue.h"
+#endif
 #if SB_PIP
 #include "platform/ios/pip_ios.h"
 #endif
@@ -861,6 +864,12 @@ static SleepTimer sleepT;
 static StillThere stillT;
 static double stillIn; /* the last thing done from elsewhere: another device, the media keys, the party */
 static int sleepMissed; /* it went off while the film was paused */
+/* the sleep timer is over: a film that a call paused does not go on when the call ends */
+static void stay_paused(void) {
+#if SB_NOWPLAYING && defined(__APPLE__)
+  npq_cut(NPQ_CUT_ENDED);
+#endif
+}
 void player_away_save(int leaving) {
   if (!P.open || P.closing)
     return;
@@ -868,6 +877,7 @@ void player_away_save(int leaving) {
   if (!leaving && sleep_tick(&sleepT, now_()) == SLEEP_NOW) {
     P.prompt.autoN = P.prompt.ask = 0; /* (no next episode by itself on the return) */
     P.endGoAt = 0;
+    stay_paused();
     if (s != VID_PAUSED) {
       video_pause();
       save_progress(1);
@@ -9787,6 +9797,7 @@ static void sleep_timer_tick(void) {
   if (what == SLEEP_NOW && P.open && !P.closing) {
     P.prompt.autoN = P.prompt.ask = 0; /* (no next episode by itself over a paused film) */
     P.endGoAt = 0;
+    stay_paused();
     if (!paused()) {
       video_pause();
       save_progress(1);

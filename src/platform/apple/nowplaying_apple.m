@@ -237,7 +237,7 @@ void nowplaying_tick(int away) {
   }
 #if TARGET_OS_IPHONE
   atomic_store(&filmOn, on);
-  int cut = npq_cut_take(allow, state);
+  int cut = npq_cut_take(allow, on && video_apple_paused() ? 3 : state); /* (paused while it loads is paused too) */
   if (cut) {
     fprintf(stderr, "[player] the system's sound: %s\n", cut == 1 ? "taken away, paused" : "back, playing on");
     cast_command(cut, 0);

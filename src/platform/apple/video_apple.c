@@ -646,6 +646,9 @@ void video_load_timed(const char *base, double durSec) {
   snprintf(u, sizeof u, "%s?t=0", base);
   start_load(u, 0);
 }
+int video_apple_paused(void) {
+  return pauseWanted;
+}
 void video_unload(void) {
   pauseWanted = 0;
   pending = 0;

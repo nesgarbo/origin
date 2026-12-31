@@ -4885,7 +4885,8 @@ void sb_stream_info(const Stream *s, char *out, size_t cap) {
    still installed and on (another account's, an older one's or a removed addon's streams never come back) */
 static int resume_valid(const cJSON *s) {
   const char *acct = js_str(s, "acct", NULL);
-  if (!acct || strcmp(acct, sb_user_id()))
+  /* (an empty one: kept before the account's name came; another account finds none of these) */
+  if (!acct || (*acct && strcmp(acct, sb_user_id())))
     return 0;
   const char *an = js_str(s, "addon", "");
   cJSON *a = sb_addons();
