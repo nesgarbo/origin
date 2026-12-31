@@ -339,31 +339,7 @@ static int unreleased(const cJSON *v) {
   return sb_video_unreleased(v);
 }
 static void rel_date(const cJSON *v, char *out, size_t cap) {
-  out[0] = 0;
-  const char *r = js_str(v, "released", NULL);
-  if (!r)
-    r = js_str(v, "firstAired", NULL);
-  if (!r || strlen(r) < 10)
-    return;
-  int y, m, d;
-  if (sscanf(r, "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12)
-    return;
-  static const char *M[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-  char ds[8], ys[8];
-  snprintf(ds, sizeof ds, "%d", d);
-  snprintf(ys, sizeof ys, "%d", y);
-  char mon[32];
-  snprintf(mon, sizeof mon, "%s", T(M[m - 1]));
-  const char *t = T2("{mon} {d}, {y}", "mon", mon, "d", ds);
-  char tmp[64];
-  snprintf(tmp, sizeof tmp, "%s", t);
-  /* T2 fills two: the year by hand */
-  char *yp = strstr(tmp, "{y}");
-  if (yp) {
-    *yp = 0;
-    snprintf(out, cap, "%s%s%s", tmp, ys, yp + 3);
-  } else
-    snprintf(out, cap, "%s", tmp);
+  sb_fmt_date(js_str(v, "released", js_str(v, "firstAired", "")), out, cap);
 }
 static void queue_season(void) {
   D.epsStale = 1;
@@ -381,7 +357,7 @@ static void flush_season(void) {
 static struct {
   unsigned tok, gen; /* gen: the trailer asked for last; an older one's metadata, answering late, is dropped */
   char type[16], id[64];
-  int busy;
+  int busy, tries; /* tries: how many followed by themselves after one that did not play */
 } TR;
 static void on_trailer(const Trailer *t, const char *err, void *ud) {
   (void)ud;
@@ -423,6 +399,7 @@ void detail_trailer(const char *type, const char *id, const char *name) {
   snprintf(TR.type, sizeof TR.type, "%s", type);
   snprintf(TR.id, sizeof TR.id, "%s", id);
   TR.busy = 1;
+  TR.tries = 0;
   TR.tok = 0;
   TR.gen++;
   player_prepare("other", id, id, T("Trailer")); /* the title's art at once, the trailer found behind it */
@@ -431,6 +408,21 @@ void detail_trailer(const char *type, const char *id, const char *name) {
     trailer_go(m);
   else
     sb_meta(type, id, on_trailer_meta, (void *)(uintptr_t)TR.gen);
+}
+
+int detail_trailer_of(const char *id) {
+  return *id && !strcmp(TR.id, id);
+}
+int detail_trailer_more(const char *id) {
+  return detail_trailer_of(id) && TR.tries < 2;
+}
+void detail_trailer_again(int byItself) {
+  int tries = byItself ? TR.tries + 1 : 0;
+  char type[sizeof TR.type], id[sizeof TR.id];
+  snprintf(type, sizeof type, "%s", TR.type);
+  snprintf(id, sizeof id, "%s", TR.id);
+  detail_trailer(type, id, "");
+  TR.tries = tries;
 }
 
 /* ---- the best stream for this TV (Play, and OK on an episode when the setting is on): chosen behind the player's art
@@ -736,6 +728,7 @@ static void btn_act(int kind) {
     DetailParams p;
     memset(&p, 0, sizeof p);
     p.it = meta_item();
+    revpanel_page_close(); /* (an episode's reviews would lie over the page, and keep the keys) */
     app_go(SCR_SIM, &p, 0);
   } else if (kind == B_LIB) {
     Item it = meta_item();

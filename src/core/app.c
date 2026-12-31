@@ -2358,6 +2358,10 @@ void app_pointer_move(float x, float y) {
   PTR.y = y;
   if (ptr_tremor(NOW))
     return;
+#if SB_WINDOWED
+  if (mini_just_left())
+    return;
+#endif
   ptr_show();
 #if SB_WINDOWED
   lastIn = NOW; /* awake (the frame rate, the screensaver), but the card under it keeps opening: only a new element
@@ -2367,14 +2371,29 @@ void app_pointer_move(float x, float y) {
 #endif
   PTR.dirty = 1;
 }
+/* a click or the wheel ends the screensaver, as a key does, and does nothing else: 1 */
+static int saver_wake(void) {
+  if (!saver_on())
+    return 0;
+  saver_stop();
+  idle_touch();
+  return 1;
+}
 void app_pointer_button(int down, float x, float y) {
   if (kids_active())
     return;
   double now = NOW;
   PTR.x = x;
   PTR.y = y;
-  if (saver_on())
-    return; /* the screensaver covers the page: nothing under it is pressed */
+  if (!down && saver_on())
+    return;
+  if (saver_wake()) { /* (and nothing under it is pressed) */
+    PTR.clickAt = now;
+    PTR.eatUp = 1;
+    return;
+  }
+  if (down && !app_splash_done)
+    return;
   if (down) {
     ptr_show();
     idle_touch();
@@ -2510,7 +2529,9 @@ static void content_wheel(float dx, float dy, float x, float y, int shift) {
 void app_pointer_wheel_at(float dx, float dy, float x, float y, int shift) {
   if (kids_active())
     return;
-  if ((!dx && !dy) || saver_on())
+  if (!dx && !dy)
+    return;
+  if (saver_wake())
     return;
   lastIn = NOW;
   if (player_open()) {
@@ -2534,8 +2555,10 @@ void app_pointer_wheel(float dx, float dy) {
   app_pointer_wheel_at(dx, dy, PTR.x, PTR.y, 0);
 #else
   double now = NOW;
-  if (saver_on())
+  if ((dx || dy) && saver_wake()) {
+    PTR.wheelAt = now;
     return;
+  }
 #if SB_WINDOWED
   /* a desktop: a wheel's notch is 1, a touchpad sends small parts of one: they add up, a step for each whole one
      (at most 3 from one event); a pause or a turn the other way starts again. Over a film it is the volume */
@@ -2670,7 +2693,14 @@ void app_pointer_rest(void) {
   PTR.anchor = 0;
   plat_cursor_visible(0);
 }
+static int keyHeld; /* the key being handled is a repeat of a held one */
 void app_key(int k, int down, int repeat) {
+  keyHeld = down && repeat;
+  /* Back held on is one step back, not the film, the page and then the app; it goes on only where it deletes letters */
+  if (down && repeat && (k == K_BACK || k == K_ERASE) && !osk_up() && !(k == K_ERASE && text_taker()))
+    return;
+  if (down && !app_splash_done && (k == K_OK || k == K_PLAY || k == K_PLAYPAUSE || k == K_MENU))
+    return; /* the opening animation: what it would press cannot be seen yet */
   if (kids_active()) {
     if (down)
       idle_touch();
@@ -2707,8 +2737,10 @@ void app_key(int k, int down, int repeat) {
   if (down && saver_on() && k != K_CURSOR_SHOW && k != K_CURSOR_HIDE) {
     saver_stop();
     idle_touch();
-    if (k == K_OK)
+    if (k == K_OK) {
       PTR.eatOk = 1;
+      PTR.okKeyAt = NOW; /* (nor the click of the same press) */
+    }
     return;
   } /* the key that wakes the screensaver does nothing else */
   if (down && k >= K_LEFT && k <= K_DOWN) {
@@ -2736,7 +2768,6 @@ static void focus_sig(FocusSig *f) {
     f->known = s->origin(&f->x, &f->y) || !app_overlay;
 }
 static void key_dispatch(int k, int repeat);
-static int keyHeld; /* the key being handled is a repeat of a held one */
 int app_key_held(void) {
   return keyHeld;
 }
@@ -2859,7 +2890,7 @@ void app_menu_search(void) {
 }
 #endif
 static void key_dispatch(int k, int repeat) {
-  if (k == K_OK && repeat) {
+  if (k == K_OK && repeat && (app_overlay || SCR != SCR_SEARCH || !search_erasing())) {
     return;
   } /* repeats of a held OK: the hold timer decides */
   if (k == K_OK || k == K_BACK)
@@ -3077,11 +3108,17 @@ void app_away_tick(void) {
 #else
     int stream = player_away();
 #endif
+#if SB_APPLE_MEM_WARNING
+    if (!awaySound) /* (a paused 4K film held 700 MB: the system ends the largest apps in the back first) */
+      player_rest(1);
+#endif
     if (!store_flush()) /* the system may end an app in the back without a word: progress and settings are on the disk first */
       fprintf(stderr, "[life] away: the state could not be saved\n");
     btr_release();
     phone_peek_shut_now();
     saver_stop();
+    memset(&okHold, 0, sizeof okHold);
+    PTR.down = PTR.eatUp = PTR.eatOk = 0; /* (a button let go while away is never heard of: OK would stay dead) */
 #if !SB_WEBOS
     img_background();
 #endif
@@ -3101,12 +3138,19 @@ void app_away_tick(void) {
       if (video_pip_closed())
         awaySound = 0; /* its window closed: the film is paused, as when the app is left without it */
 #endif
+#if SB_APPLE_MEM_WARNING
+      if (!awaySound)
+        player_rest(1);
+#endif
     }
     return;
   }
   if (awayHandled) {
     awayHandled = 0;
     sound_quiet(player_open());
+#if SB_APPLE_MEM_WARNING
+    player_rest(0);
+#endif
 #if SB_BG_AUDIO
     if (awaySound) {
       awaySound = 0;
@@ -3152,6 +3196,8 @@ static void tick_regular_input_and_page(float dt) {
     } else if (!okHold.down)
       swelled = 0;
   } /* holding OK: a low swell as the line starts round */
+  if (okHold.down && player_open())
+    memset(&okHold, 0, sizeof okHold); /* a film started meanwhile (from a phone): no menu under it */
   if (okHold.down && !okHold.menu && (NOW - okHold.at) * 1000 >= HOLD_MS) {
     okHold.menu = 1;
     menuGuard = 1;

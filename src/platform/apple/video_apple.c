@@ -9,6 +9,7 @@
    properties, read once a frame in video_pump. */
 #include "core/video.h"
 #include "core/logurl.h"
+#include "core/refill.h"
 #include "ui/gfx.h"
 #include "platform/plat.h"
 #include "platform/mem.h"
@@ -89,6 +90,8 @@ static int pending;
 static double seekTarget = -1;
 static int seekSent, seekExact;
 static Uint32 loadAt;
+static Refill refill;
+static double refillSet; /* the "cache-pause-wait" mpv has */
 static struct {
   int on;
   double off, dur;
@@ -128,7 +131,8 @@ enum {
   P_AO,
   P_DW,
   P_DH,
-  P_SEEKABLE
+  P_SEEKABLE,
+  P_AID
 };
 enum { R_LOAD = 1, R_OTHER };
 
@@ -185,6 +189,9 @@ static void apply_fold_down(void) { /* (drawing thread) */
           want ? "surround folded to stereo without clipping" : "mpv's own mapping");
 }
 
+/* what mpv may hold of a film, ahead of the picture and behind it (short of memory: video_memory_short) */
+#define BUF_FRONT "150MiB"
+#define BUF_BACK "50MiB"
 /* ---- starting mpv ---- */
 static void opt(mpv_handle *h, const char *k, const char *v) {
   int r = M.set_option_string(h, k, v);
@@ -297,8 +304,8 @@ static void *loader(void *a) {
   opt(h, "sub-auto", "no");
   /* the network: streams from debrid services and addons drop now and then */
   opt(h, "cache", "yes");
-  opt(h, "demuxer-max-bytes", "150MiB");
-  opt(h, "demuxer-max-back-bytes", "50MiB");
+  opt(h, "demuxer-max-bytes", BUF_FRONT);
+  opt(h, "demuxer-max-back-bytes", BUF_BACK);
   opt(h, "demuxer-seekable-cache", "yes");
   opt(h, "network-timeout", "30");
   opt(h, "user-agent", "StremioOrigin (" SB_APPLE_NAME "; native)");
@@ -416,7 +423,10 @@ static int ready(void) {
 #if SB_PIP
               { P_DW, "video-params/dw", MPV_FORMAT_INT64 },
               { P_DH, "video-params/dh", MPV_FORMAT_INT64 },
+#endif
               { P_SEEKABLE, "seekable", MPV_FORMAT_FLAG },
+#if SB_APPLE_MEM_WARNING
+              { P_AID, "aid", MPV_FORMAT_INT64 },
 #endif
               { P_AO, "current-ao", MPV_FORMAT_STRING } };
     for (size_t i = 0; i < sizeof O / sizeof O[0]; i++)
@@ -450,12 +460,68 @@ static void reset_state(void) {
   seekTarget = -1;
   seekSent = 0;
   seekExact = 0;
+  memset(&refill, 0, sizeof refill);
 }
 static char wantA[80]; /* video_audio_langs */
 void video_audio_langs(const char *csv) {
   snprintf(wantA, sizeof wantA, "%s", csv);
 }
 static int bufAhead; /* video_buffer_ahead: seconds, 0 the standard cache */
+#if SB_APPLE_MEM_WARNING
+/* The film's own memory: what is read of it, and the decoder with its pictures (some 400 MB of a 4K film's 700). mpv
+   keeps what it has read until it is played, whatever the limits say then; only a jump past its cache lets it go. */
+static int memShort, shortNext, resting, hasSound;
+#if SB_PIP
+static int glWanted; /* picture in picture, below */
+#endif
+static void picture_back(void) {
+#if SB_PIP
+  if (glWanted)
+    return; /* its window was closed in the back, so mpv has no drawing context yet: asked for the picture now, mpv lets
+               it go for good. gl_again asks, once there is a context */
+#endif
+  set_str("vid", "auto");
+}
+static void buffer_small(int small) {
+  memShort = small;
+  set_str("demuxer-max-bytes", small ? "48MiB" : BUF_FRONT);
+  set_str("demuxer-max-back-bytes", small ? "8MiB" : BUF_BACK);
+}
+static void buffer_drop(void) { /* (a jump alone would be served from the buffer) */
+  if (!S.live || !S.seekable || timed.on || seekTarget >= 0)
+    return;
+  const char *c[] = { "drop-buffers", NULL };
+  cmd(R_OTHER, c);
+  video_seek_now(S.t, 1);
+}
+void video_memory_short(int now) {
+  if (S.active && pending)
+    shortNext = 1;
+  if (!H || !S.active || pending || memShort)
+    return;
+  buffer_small(1);
+  if (now || S.paused)
+    buffer_drop();
+  fprintf(stderr, "[video] memory is short: this film's buffer is made smaller%s\n", now || S.paused ? " now" : "");
+}
+void video_rest(int on) {
+  if (!H || !S.active || pending || !on == !resting || (on && (!S.live || !S.seekable || timed.on)))
+    return;
+  static int wasShort;
+  resting = on;
+  if (on) {
+    wasShort = memShort;
+    if (hasSound) /* (with neither picture nor sound the film would end) */
+      set_str("vid", "no");
+    buffer_small(1);
+    buffer_drop();
+  } else {
+    buffer_small(wasShort);
+    picture_back();
+  }
+  fprintf(stderr, "[video] %s\n", on ? "left paused: its picture and its buffer go" : "the picture again");
+}
+#endif
 /* The RAM the demuxer may keep for "Buffer ahead": 1 or 2 GiB, as on a Mac, which has swap and the memory for it. An
    iPhone, an iPad or an Apple TV has no swap, and the system ends an app that grows past its share of the RAM (about
    half of it, the app's own memory included), so there the cache is at most an eighth of the RAM (500 MiB on a 4 GB
@@ -505,6 +571,16 @@ static void start_load(const char *u, double at) {
     return;
   }
   pending = 0;
+#if SB_APPLE_MEM_WARNING
+  if (resting) { /* (another film from afar while the app is in the back) */
+    resting = 0;
+    picture_back();
+  }
+  if (memShort ||
+      shortNext) /* the next film tries with the whole buffer again, unless memory ran short as it was opened */
+    buffer_small(shortNext);
+  shortNext = 0;
+#endif
   set_dbl("speed", rateWanted);
   set_dbl("audio-delay", audioDelay);
   char o[300] = "start=none"; /* (0 is a jump too: one more request before the first picture) */
@@ -1174,6 +1250,11 @@ static void on_prop(mpv_event_property *p, int id) {
   case P_DH:
     S.dh = (int)i;
     break;
+#if SB_APPLE_MEM_WARNING
+  case P_AID: /* (no number: no track of sound is played) */
+    hasSound = i > 0;
+    break;
+#endif
   case P_SEEKABLE:
     S.seekable = f;
     break;
@@ -1331,6 +1412,11 @@ void video_pump(void) {
       V.cur = v;
       set_dbl("volume", v);
     }
+  }
+  double film = rf_wait(&refill, S.live && S.cache && !S.eof && !S.seeking && seekTarget < 0, SDL_GetTicks() / 1000.0);
+  if (film != refillSet && ready()) {
+    refillSet = film;
+    set_dbl("cache-pause-wait", film);
   }
   VidState st = state_now();
   if (st != S.st) {

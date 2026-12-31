@@ -210,6 +210,8 @@ int sb_is_imdb(const char *id);
 void sb_meta_line(const cJSON *m, char *out, size_t cap);
 int sb_runtime_min(const char *s);
 void sb_fmt_runtime(int mn, char *out, size_t cap);
+/* "2020-01-04..." as the viewer writes a date: "Jan 4, 2020", "4 ene 2020". "" when it is none */
+void sb_fmt_date(const char *r, char *out, size_t cap);
 
 /* ---- library / Continue Watching / watched ---- */
 cJSON *lib_all(void); /* the whole library (an object keyed by id; belongs to the store) */
@@ -234,6 +236,8 @@ int lib_watch_again_items(ItemList *out, int noAnime, int max);
 int lib_cw_items(ItemList *out); /* Continue Watching, newest first (all kinds): what can be played now */
 void lib_cw_tick(void); /* a countdown changed, or its episode aired: the rows are built again */
 int lib_cw_remove(const char *id); /* dismiss the row's card, keeping its playback progress */
+int lib_cw_put_back(const char *id,
+                    int only_ask); /* takes that back; 0: it was not dismissed (or is again to be seen) */
 typedef struct {
   char vid[80];
   float pct, leftMin;
