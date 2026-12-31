@@ -667,6 +667,15 @@ static void seen_per_profile(const char *base) {
         "a new profile's history is not paused; the addons' switches are the ones in use");
   store_scope_swap("nv-x-p5", "nv-x-p3", KG, 2);
   CHECK(!strcmp(store_get("recsPaused", ""), "true"), "still paused where it was");
+  /* the device's pause, a new profile, then one with an older file */
+  store_remove("recsPausedWas");
+  put(d, "acct/nv-x-p8.json", "{\"lib\":{},\"seen\":{\"showsTab\":\"true\"}}");
+  store_scope_swap("nv-x-p3", "nv-x-p7", KG, 2);
+  CHECK(!store_get("recsPaused", NULL), "a new one again: not paused");
+  store_scope_swap("nv-x-p7", "nv-x-p8", KG, 2);
+  CHECK(!strcmp(store_get("recsPaused", ""), "true"), "an older file after a new profile: paused as the device was");
+  store_scope_swap("nv-x-p8", "nv-x-p3", KG, 2);
+  store_remove("recsPausedWas");
   store_scope_swap("nv-x-p3", "stremio", KG, 2);
   CHECK(!strcmp(store_get("recsPaused", ""), "true"), "and it stays paused from one account to another");
 }

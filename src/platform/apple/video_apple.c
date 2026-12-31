@@ -471,6 +471,7 @@ static int bufAhead; /* video_buffer_ahead: seconds, 0 the standard cache */
 /* The film's own memory: what is read of it, and the decoder with its pictures (some 400 MB of a 4K film's 700). mpv
    keeps what it has read until it is played, whatever the limits say then; only a jump past its cache lets it go. */
 static int memShort, shortNext, resting, hasSound;
+static int dropped; /* what was read before the buffer was made smaller is gone too */
 #if SB_PIP
 static int glWanted; /* picture in picture, below */
 #endif
@@ -484,6 +485,7 @@ static void picture_back(void) {
 }
 static void buffer_small(int small) {
   memShort = small;
+  dropped = 0;
   set_str("demuxer-max-bytes", small ? "48MiB" : BUF_FRONT);
   set_str("demuxer-max-back-bytes", small ? "8MiB" : BUF_BACK);
 }
@@ -493,16 +495,21 @@ static void buffer_drop(void) { /* (a jump alone would be served from the buffer
   const char *c[] = { "drop-buffers", NULL };
   cmd(R_OTHER, c);
   video_seek_now(S.t, 1);
+  dropped = 1;
 }
 void video_memory_short(int now) {
   if (S.active && pending)
     shortNext = 1;
-  if (!H || !S.active || pending || memShort)
+  int drop = now || S.paused; /* (a film that plays keeps what is read, until it is paused or little is left) */
+  if (!H || !S.active || pending || (memShort && (dropped || !drop)))
     return;
-  buffer_small(1);
-  if (now || S.paused)
+  int was = memShort;
+  if (!was)
+    buffer_small(1);
+  if (drop)
     buffer_drop();
-  fprintf(stderr, "[video] memory is short: this film's buffer is made smaller%s\n", now || S.paused ? " now" : "");
+  if (!was || dropped)
+    fprintf(stderr, "[video] memory is short: this film's buffer is made smaller%s\n", dropped ? " now" : "");
 }
 void video_rest(int on) {
   if (!H || !S.active || pending || !on == !resting || (on && (!S.live || !S.seekable || timed.on)))

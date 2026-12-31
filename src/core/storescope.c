@@ -579,6 +579,8 @@ void store_scope_swap(const char *from, const char *to, const char *const *keys,
       int fresh = !in && !present && !strcmp(SEEN_LATER[i], "recsPaused");
       if (said >> i & 1 || (!fresh && !was))
         continue;
+      if (fresh && store_get(SEEN_LATER[i], NULL))
+        store_scope_note(SEEN_LATER[i]); /* (an older file, opened after this one, still has what the device had) */
       cJSON_DeleteItemFromObjectCaseSensitive(root, SEEN_LATER[i]);
       if (!fresh)
         cJSON_AddItemToObject(root, SEEN_LATER[i], cJSON_Duplicate(was, 1));
