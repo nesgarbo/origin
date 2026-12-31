@@ -8,6 +8,7 @@
    Every call into mpv here is asynchronous except the drawing; what mpv knows arrives as events and observed
    properties, read once a frame in video_pump. */
 #include "core/video.h"
+#include "core/cutoff.h"
 #include "core/logurl.h"
 #include "core/store.h"
 #include "core/refill.h"
@@ -38,6 +39,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+/* FFmpeg's reader connects again at the same byte when a connection drops, and after 0, 1, 3 and 7 s when the server is
+   busy. streamed: also where the server cannot begin at a byte, so that it all comes from the start: right for a live
+   channel; a film sent without its length would be fetched over and over, as its end looks like a dropped connection */
+#define NET_AGAIN(streamed)                                                                         \
+  "reconnect=1,reconnect_streamed=" streamed ",reconnect_on_network_error=1,reconnect_delay_max=7," \
+  "reconnect_on_http_error=%7%429,503"
 
 static struct {
   mpv_handle *(*create)(void);
@@ -104,6 +111,7 @@ static int pending;
 static double seekTarget = -1;
 static int seekSent, seekExact;
 static Uint32 loadAt;
+static CutOff cut;
 static Refill refill;
 static double refillSet; /* the "cache-pause-wait" mpv has */
 static struct {
@@ -342,9 +350,7 @@ static void *loader(void *a) {
   /* a server that is busy for a moment (429, 503: often a limit on connections, met by a jump in the film) is asked
      again, after 0, 1, 3 and 7 s: without it the film stood still at the place of the jump. The list has commas of its
      own, hence mpv's %length%text */
-  opt(h, "stream-lavf-o",
-      "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=7,"
-      "reconnect_on_http_error=%7%429,503");
+  opt(h, "stream-lavf-o", NET_AGAIN("1"));
   opt(h, "hr-seek", "no"); /* fast keyframe seeks by default; instant controls explicitly request exact positions */
   opt(h, "audio-client-name", "Origin");
   if (getenv("SB_MUTE"))
@@ -506,12 +512,14 @@ static void reset_state(void) {
   seekTarget = -1;
   seekSent = 0;
   seekExact = 0;
+  co_reset(&cut);
   memset(&refill, 0, sizeof refill);
 }
 static char wantA[80]; /* video_audio_langs */
 void video_audio_langs(const char *csv) {
   snprintf(wantA, sizeof wantA, "%s", csv);
 }
+static int hasEnd; /* video_has_end */
 static int bufAhead; /* video_buffer_ahead: seconds, 0 the standard cache */
 #if SB_APPLE_MEM_WARNING
 /* The film's own memory: what is read of it, and the decoder with its pictures (some 400 MB of a 4K film's 700). mpv
@@ -639,12 +647,15 @@ static void start_load(const char *u, double at) {
 #endif
   set_dbl("speed", rateWanted);
   set_dbl("audio-delay", audioDelay);
-  char o[300] = "start=none"; /* (0 is a jump too: one more request before the first picture) */
+  char o[600] = "start=none"; /* (0 is a jump too: one more request before the first picture) */
   if (at > 0)
     snprintf(o, sizeof o, "start=%.3f", at);
   if (wantA[0]) /* (%n%: the commas in it are not the list's) */
     snprintf(o + strlen(o), sizeof o - strlen(o), ",alang=%%%d%%%s", (int)strlen(wantA), wantA);
   wantA[0] = 0;
+  if (hasEnd)
+    snprintf(o + strlen(o), sizeof o - strlen(o), ",stream-lavf-o=%%%d%%%s", (int)strlen(NET_AGAIN("0")),
+             NET_AGAIN("0"));
   if (bufAhead > 0) /* Buffer ahead (#44): this file only, so a trailer after it reads the standard 150 MiB */
     snprintf(o + strlen(o), sizeof o - strlen(o), ",cache-secs=%d,demuxer-readahead-secs=%d,demuxer-max-bytes=%dMiB",
              bufAhead, bufAhead, buffer_mib());
@@ -671,6 +682,9 @@ static void start_load(const char *u, double at) {
   const char *a3[] = { "loadfile", lu, "replace", "-1", o, NULL }, *a2[] = { "loadfile", lu, "replace", o, NULL };
   S.pendingStarts++;
   cmd(R_LOAD, M.client_api_version() >= 0x20003 ? a3 : a2);
+}
+void video_has_end(int yes) {
+  hasEnd = yes;
 }
 void video_buffer_ahead(int secs) {
   bufAhead = secs > 0 ? (secs > 600 ? 600 : secs) : 0;
@@ -779,6 +793,12 @@ static VidState state_now(void) {
 VidState video_state(void) {
   return state_now();
 } /* (a pause asked for a moment ago counts already) */
+int video_cut_off(double *at) {
+  if (!S.eof || !co_end(&cut, S.buf, at))
+    return 0;
+  *at += timed.on ? timed.off : 0;
+  return 1;
+}
 const char *video_error(void) {
   return S.err;
 }
@@ -1273,6 +1293,8 @@ static void on_prop(mpv_event_property *p, int id) {
   case P_TIME:
     if (!none) {
       S.t = d;
+      if (seekTarget < 0 && !S.seeking && !S.eof)
+        co_time(&cut, d);
       S.reported = d;
     }
     break;
@@ -1293,6 +1315,7 @@ static void on_prop(mpv_event_property *p, int id) {
     break;
   case P_BUF:
     S.buf = d;
+    co_read(&cut, d);
     break;
   case P_KEPT:
     S.from = kept_from(none ? NULL : (mpv_node *)p->data, S.t);
@@ -1448,6 +1471,7 @@ void video_pump(void) {
       break;
     case MPV_EVENT_LOG_MESSAGE: {
       mpv_event_log_message *l = e->data;
+      co_log(&cut, l->text, S.buf);
       fprintf(stderr, "[mpv] %s: %s", l->prefix, log_player_message(l->text));
       if (strcmp(hwdec, HWDEC_COPY) && (strstr(l->text, "Mapping hardware decoded surface failed") ||
                                         strstr(l->text, "Initializing texture for hardware decoding failed"))) {
@@ -1468,6 +1492,7 @@ void video_pump(void) {
     cmd(R_OTHER, a);
     seekSent = 1;
     S.seeking = 1;
+    co_jump(&cut, seekTarget, S.buf);
     fprintf(stderr, "[video] seek to %.1f s\n", seekTarget);
   }
   if (seekSent && !S.seeking) {

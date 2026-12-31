@@ -92,7 +92,7 @@ int plat_install_poll(char *msg, int cap) {
 static jclass act;
 static jmethodID mDens;
 static jmethodID mOri, mImm, mHap, mSafe, mOpen, mBrG, mBrS, mVoG, mVoS, mGest, mFont, mKbd, mSr, mSay,
-    mDownloadNetwork, mDownloadStatus, mDownloadWords;
+    mDownloadNetwork, mDownloadStatus, mMobileData, mDownloadWords;
 static SDL_atomic_t touchCancelEv; /* the event type, registered once on the app thread (0 not yet, -1 none to be had);
                                       SDL_PushEvent is thread-safe */
 static int act_ready(JNIEnv *e) {
@@ -124,9 +124,10 @@ static int act_ready(JNIEnv *e) {
   mSay = (*e)->GetStaticMethodID(e, act, "uiAnnounce", "([B)V");
   mDownloadNetwork = (*e)->GetStaticMethodID(e, act, "uiDownloadNetwork", "(Z)Z");
   mDownloadStatus = (*e)->GetStaticMethodID(e, act, "uiDownloadStatus", "(IZ)Z");
+  mMobileData = (*e)->GetStaticMethodID(e, act, "uiMobileData", "()Z");
   mDownloadWords = (*e)->GetStaticMethodID(e, act, "uiDownloadWords", "([B)V");
   if (!mOri || !mImm || !mHap || !mSafe || !mOpen || !mBrG || !mBrS || !mVoG || !mVoS || !mGest || !mFont || !mKbd ||
-      !mSr || !mSay || !mDownloadNetwork || !mDownloadStatus || !mDownloadWords) {
+      !mSr || !mSay || !mDownloadNetwork || !mDownloadStatus || !mMobileData || !mDownloadWords) {
     (*e)->ExceptionClear(e);
     (*e)->DeleteGlobalRef(e, act);
     act = NULL;
@@ -144,6 +145,17 @@ int plat_download_network(int wifiOnly) {
     return 0;
   }
   return allowed != 0;
+}
+int plat_mobile_data(void) {
+  JNIEnv *e = env();
+  if (!act_ready(e))
+    return 0;
+  jboolean on = (*e)->CallStaticBooleanMethod(e, act, mMobileData);
+  if ((*e)->ExceptionCheck(e)) {
+    (*e)->ExceptionClear(e);
+    return 0;
+  }
+  return on != 0;
 }
 /* the words of the downloads' notifications, in the app's language: a line each, as SbDownloads.words has them. (Bytes,
    as in plat_announce) */

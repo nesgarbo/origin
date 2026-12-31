@@ -367,7 +367,7 @@ void phone_streams_open_for(const char *type, const char *id, const char *vid, c
       const char *n = js_str(v, "name", js_str(v, "title", ""));
       season = sn;
       episode = ep;
-      snprintf(lb, sizeof lb, "S%d \xc2\xb7 E%d%s%s", sn, ep, *n ? "  \xc2\xb7  " : "", n);
+      snprintf(lb, sizeof lb, "%s%s%s", Tep(sn, ep, " \xc2\xb7 "), *n ? "  \xc2\xb7  " : "", n);
       break;
     }
   phone_streams_show(type, id, vid, title, lb, season, episode);
@@ -436,7 +436,7 @@ static void play_act(int i, int b) {
     app_overlay = NULL;
   tween_set(&S.k, 0);
   if (S.kind[i] != R_PLAIN) /* the last played and the best rows: chosen by the app, a failure moves on by itself */
-    S.kind[i] == R_BEST ? app_play_best(&s, S.type, S.id, S.vid) : app_play_auto(&s, S.type, S.id, S.vid, 0);
+    S.kind[i] == R_BEST ? app_play_best(&s, S.type, S.id, S.vid, 0) : app_play_auto(&s, S.type, S.id, S.vid, 0);
   else {
     s.picked = 1;
     app_play(&s, S.type, S.id, S.vid, 0);
@@ -622,7 +622,7 @@ static void retry_act(int a, int b) {
   phone_streams_show(type, id, vid, title, label, S.season, S.episode);
 }
 static void draw_badge(const StreamTags *g, float x, float y) {
-  int k4 = !strcmp(g->res, "4K"), hd = !strcmp(g->res, "1080p") || !strcmp(g->res, "1440p");
+  int k4 = !strcmp(g->res, "4K") || !strcmp(g->res, "8K"), hd = !strcmp(g->res, "1080p") || !strcmp(g->res, "1440p");
   gfx_rrect(x, y, BADGE_W, BADGE_H, 7, k4 ? ACC : WHITE_A(hd ? 44 : 22));
   const char *t = g->res[0] ? g->res : "\xe2\x80\x94";
   text_draw(t, x + BADGE_W / 2, y + BADGE_H / 2 - text_line_height(13) / 2.0f, 13, 800,
@@ -743,12 +743,16 @@ static void draw_page(void) {
     found += S.kind[i] == R_PLAIN;
   {
     char sub[340];
-    if (found > 0)
-      snprintf(sub, sizeof sub, "%s%s%s", S.label, S.label[0] ? "  \xc2\xb7  " : "", Tn("{n} found", found));
-    else
-      snprintf(sub, sizeof sub, "%s", S.label);
+    /* how many there are is never cut: the episode's name gives way */
+    snprintf(sub, sizeof sub, "%s%s", S.label[0] && found > 0 ? "  \xc2\xb7  " : "",
+             found > 0 ? Tn("{n} found", found) : "");
+    float room = W - 2 * PH_M - 100, sw = sub[0] ? text_width(sub, PH_TX_SMALL + 1, 500, 0) : 0, at = 0;
+    if (S.label[0]) {
+      at = fminf(text_width(S.label, PH_TX_SMALL + 1, 500, 0), fmaxf(40, room - sw));
+      text_draw(S.label, x0 + PH_M, y, PH_TX_SMALL + 1, 500, PH_TXT2, 0, at + 1, ALIGN_LEFT);
+    }
     if (sub[0])
-      text_draw(sub, x0 + PH_M, y, PH_TX_SMALL + 1, 500, PH_TXT2, 0, W - 2 * PH_M - 100, ALIGN_LEFT);
+      text_draw(sub, x0 + PH_M + at, y, PH_TX_SMALL + 1, 500, PH_TXT2, 0, room - at + 1, ALIGN_LEFT);
     y += 22;
   }
   /* the chips (a 36 dp look on a 44 dp target) and, at the right, the sort */
@@ -841,7 +845,7 @@ static void draw_page(void) {
     char cnt[16];
     snprintf(cnt, sizeof cnt, "%d", S.hidden);
     float cy = yy + 56;
-    text_draw(T("No sources in your languages"), x0 + W / 2, cy, PH_TX_ROW + 1, 800, PH_TXT, 0, W - 48, ALIGN_CENTER);
+    cy += phone_say(T("No sources in your languages"), x0 + W / 2, cy, W - 48, PH_TX_ROW + 1, 800);
     int nl = text_draw_wrapped(T1("All {n} sources are in other languages than the ones you chose in Settings", "n", cnt),
                                x0 + W / 2, cy + 30, W - 64, 4, PH_TX_BODY, 400, PH_TXT2, 0, ALIGN_CENTER, 20);
     float bw = fmaxf(160, text_width(T("Show all sources"), PH_TX_BODY, 700, 0) + 64);
@@ -850,7 +854,7 @@ static void draw_page(void) {
   } else if (!found) { /* (a last played row alone is not a list) */
     int none = sb_stream_addons(S.type, S.vid, NULL, ADDONS_MAX) == 0;
     float cy = yy + 56;
-    text_draw(T("No streams found."), x0 + W / 2, cy, PH_TX_ROW + 1, 800, PH_TXT, 0, W - 48, ALIGN_CENTER);
+    cy += phone_say(T("No streams found."), x0 + W / 2, cy, W - 48, PH_TX_ROW + 1, 800);
     int nl = text_draw_wrapped(
         none
             ? T("None of your addons offers streams for this title.")

@@ -84,7 +84,8 @@ other User-Agents, and a stream request can carry headers that the addon supplie
   switch decides only whether Origin skips; the lookup happens either way.
 - **P2P streams.** Like any BitTorrent app, Origin finds peers through trackers (the addon's own and a list of public
   ones), the DHT and other devices on your local network. Peers and trackers see your IP address and what is being
-  downloaded, and Origin uploads pieces to other peers while it plays. If you set Settings > Keys > Streaming server,
+  downloaded, and Origin uploads pieces to other peers while it plays (little on a phone's mobile data). If you set
+  Settings > Keys > Streaming server,
   Origin asks that Stremio server on your local network for the video instead, over plain HTTP. The request holds the
   torrent's hash, the file's number and any trackers the addon gave.
 - **Usenet (NZB) streams.** When you play an NZB source from an addon, Origin downloads the NZB file from the address
@@ -129,7 +130,9 @@ other User-Agents, and a stream request can carry headers that the addon supplie
 - **Live TV playlists**: only if you add your own M3U link or Xtream Codes login in Settings > Keys. Origin then asks
   the server in that link, and only that server, for the playlist: when you add it, again about every 12 hours while
   Live TV is on and nothing is playing, and when you choose "Refresh playlists now". For an Xtream login Origin builds
-  the playlist link from the server, username and password you typed (`/get.php?username=...&password=...`). The
+  the playlist link from the server, username and password you typed (`/get.php?username=...&password=...`); when the
+  server gives no playlist there, it asks the same server for its list of channels (`/player_api.php`, with the same
+  username and password). The
   server sees your IP address and Origin's User-Agent, and then every channel you play, which comes straight from the
   address the playlist gives for it, as with any stream. A channel's logo is loaded from the address the playlist
   names, which can be another server; it sees your IP address too. The playlist goes nowhere else: not to the developer,
