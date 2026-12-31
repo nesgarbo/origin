@@ -2889,7 +2889,7 @@ void app_menu_search(void) {
   }
 }
 int app_menu_tab(int n, const char **word) {
-  for (int i = NAV_HOME; i <= NAV_LIB; i++)
+  for (int i = NAV_HOME; !kids_active() && i <= NAV_LIB; i++) /* (Kids has one page: app_go goes nowhere) */
     if (chipOn(i) && n-- == 0) {
       *word = chipLabel(i);
       return i;

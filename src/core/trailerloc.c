@@ -7,12 +7,13 @@
 #include <string.h>
 #include <strings.h>
 
-/* a region written after the language ("pt-BR", "es-ES"): its two letters, upper case, into region[] */
+/* a region written after the language ("pt-BR", "spa-ES"): its two letters, upper case, into region[] */
 static void tag_region(const char *s, char region[3]) {
-  if (strlen(s) != 5 || (s[2] != '-' && s[2] != '_') || !isalpha((unsigned char)s[3]) || !isalpha((unsigned char)s[4]))
+  size_t n = strcspn(s, "-_");
+  if (n < 2 || n > 3 || strlen(s) != n + 3 || !isalpha((unsigned char)s[n + 1]) || !isalpha((unsigned char)s[n + 2]))
     return;
-  region[0] = (char)toupper((unsigned char)s[3]);
-  region[1] = (char)toupper((unsigned char)s[4]);
+  region[0] = (char)toupper((unsigned char)s[n + 1]);
+  region[1] = (char)toupper((unsigned char)s[n + 2]);
   region[2] = 0;
 }
 int trailerloc_code(const char *pref, int audioOn, const char *audio, const char *ui, char two[3], char region[3]) {
@@ -78,10 +79,17 @@ int trailerloc_pick(const cJSON *results, const char *two, const char *region, T
 }
 /* an addon's language tag against the wanted language: 2 that region's too, 1 the language, 0 another one or none */
 static int tag_fits(const char *lang, const char *two, const char *region) {
-  char r[3] = "";
-  if (strncasecmp(lang, two, 2) || (lang[2] && lang[2] != '-' && lang[2] != '_'))
+  char r[3] = "", base[12], canon[16];
+  snprintf(base, sizeof base, "%.*s", (int)strcspn(lang, "-_"), lang);
+  if (!*base)
+    return 0;
+  subs_lang_canon(base, canon, sizeof canon); /* ("spa" and "es" are one) */
+  const char *iso2 = subs_lang_iso2(canon);
+  if (strcasecmp(base, two) && (!iso2 || strcasecmp(iso2, two)))
     return 0;
   tag_region(lang, r);
+  if (!r[0] && !strcmp(canon, "pob"))
+    snprintf(r, sizeof r, "BR");
   return region && *region && !strcmp(r, region) ? 2 : 1;
 }
 static int is_trailer(const cJSON *v) { /* (not a clip or a featurette, as in TMDB's list) */

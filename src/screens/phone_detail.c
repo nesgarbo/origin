@@ -35,7 +35,7 @@ typedef struct {
 } Season;
 /* a story opened out. The text module wraps 12 lines at most, so it is drawn in pieces of that many, one under the
    other; where each starts is kept while the text, the width and the letters' size stay the same */
-#define STORY_PIECES 16
+#define STORY_PIECES 128 /* (1536 lines: no story is that long) */
 typedef struct {
   unsigned key;
   float w, lh;

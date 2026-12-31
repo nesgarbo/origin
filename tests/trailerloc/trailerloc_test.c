@@ -119,6 +119,14 @@ int main(void) {
       "{\"source\":\"ttttttttttt\",\"lang\":\"pt\",\"type\":\"Teaser\"}]}",
       "pt", "", "ttttttttttt"); /* a clip is not a trailer */
   own("{}", "pt", "BR", NULL);
+  static const char THREE[] =
+      "{\"trailers\":[{\"source\":\"aaaaaaaaaaa\",\"lang\":\"spa\"},"
+      "{\"source\":\"bbbbbbbbbbb\",\"lang\":\"pob\"},{\"source\":\"ccccccccccc\",\"lang\":\"por\"},"
+      "{\"source\":\"ddddddddddd\",\"lang\":\"fre-CA\"}]}";
+  own(THREE, "es", "", "aaaaaaaaaaa"); /* three letters say the same as two */
+  own(THREE, "pt", "BR", "bbbbbbbbbbb");
+  own(THREE, "fr", "CA", "ddddddddddd");
+  own(THREE, "de", "", NULL);
   pick("[{\"iso_639_1\":\"en\",\"site\":\"YouTube\",\"key\":\"eeeeeeeeee1\",\"type\":\"Trailer\"}]", "es", "",
        NULL);
   printf(fails ? "FAILED: %d\n" : "all passed\n", fails);

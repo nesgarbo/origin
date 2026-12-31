@@ -43,8 +43,13 @@ int colrows(int at, ColRow *out, int max) {
   return n;
 }
 void colrows_check(int at) {
-  static ColRow one;
-  if (!strcmp(sb_home_addon(at), HOME_NO_ADDON) && !colrows(at, &one, 1))
+  static ColRow c[COLROWS_MAX];
+  if (strcmp(sb_home_addon(at), HOME_NO_ADDON))
+    return;
+  int n = colrows(at, c, COLROWS_MAX), i = 0;
+  while (i < n && c[i].hidden)
+    i++;
+  if (i == n) /* (none, or all of them hidden: the page would be empty) */
     sb_home_addon_set(at, "");
 }
 int colrow_before(const ColRow *c, int place) {

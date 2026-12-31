@@ -234,6 +234,21 @@ static void collection_rows(void) {
   home_is("");
   colrows_check(ROWS_HOME);
   home_is("");
+  for (int all = 0; all < 2; all++) { /* one still ticked keeps it so; none does not */
+    n = colrows(ROWS_HOME, c, 8);
+    for (int i = all ? 0 : 1; i < n; i++) {
+      colrow_home(&c[i], &h);
+      sb_home_hide(ROWS_HOME, &h, 1, 1);
+    }
+    colrows_check(ROWS_HOME);
+    home_is(all ? "countries films sport news" : "");
+  }
+  for (int i = 0; i < n; i++) {
+    colrow_home(&c[i], &h);
+    sb_home_hide(ROWS_HOME, &h, 1, 0);
+  }
+  sb_home_addon_set(ROWS_HOME, HOME_NO_ADDON);
+  home_is("");
   homeCols = 0;
   colrows_check(ROWS_HOME);
   home_is("countries films sport news");
