@@ -15,6 +15,7 @@ void storescope_held_retry(void); /* before a save: the profiles' files that cou
 /* what still could not be is saved inside state.json, or it would go with the app: {"<file's name>": its data}, all of
    it references (NULL: nothing is kept; ok 0: no memory, and state.json must not be written without it) */
 cJSON *storescope_held_refs(int *ok);
-void storescope_held_from(cJSON *o); /* at start: what state.json had of it; takes o */
+void storescope_held_from(cJSON *o, const char *copy); /* at start: what state.json had of it; takes o. copy: the older
+   copy it was read from instead (a profile's file newer than that one stays), NULL: state.json itself */
 void storescope_pump(void); /* store_pump: key replacements that are due, and copies still to scrub */
 #endif

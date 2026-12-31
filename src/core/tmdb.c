@@ -713,6 +713,8 @@ static void drain(void) {
     snprintf(keySrc, sizeof keySrc, "%s", newSrc);
   }
   pthread_mutex_unlock(&mu);
+  if (kg)
+    store_touch_lazy(); /* (the copy kept beside the state has the key too: store.c) */
   if (kg || resetReq || strcmp(tabLang, i18n_lang())) {
     resetReq = 0;
     snprintf(tabLang, sizeof tabLang, "%s", i18n_lang());

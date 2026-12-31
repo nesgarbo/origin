@@ -45,6 +45,7 @@ int colstore_import(const char *json) {
   col_free(&old);
   old = cur;
   cur = s;
+  store_touch_lazy(); /* (the copy kept beside the state has them too: store.c) */
   return n;
 }
 void colstore_clear(void) {
@@ -55,4 +56,5 @@ void colstore_clear(void) {
   col_free(&old);
   old = cur;
   memset(&cur, 0, sizeof cur);
+  store_touch_lazy();
 }

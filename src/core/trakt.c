@@ -73,8 +73,10 @@ static void drain(void) { /* an id that came from the phone since the last look 
     snprintf(key, sizeof key, "%s", phoneKey);
   }
   pthread_mutex_unlock(&mu);
-  if (kg)
+  if (kg) {
     gen++;
+    store_touch_lazy(); /* (the copy kept beside the state has the key too: store.c) */
+  }
 }
 void trakt_init(void) {
   if (inited)
@@ -114,6 +116,7 @@ void trakt_key_clear(void) {
   remove(keyPath);
   key[0] = 0;
   gen++;
+  store_touch_lazy();
 }
 unsigned trakt_generation(void) {
   drain();

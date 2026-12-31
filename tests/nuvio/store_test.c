@@ -420,6 +420,25 @@ static void held_over_a_start(const char *base) {
   CHECK(!exists(next, "out.json") && !exists(na, "x.txt") && !exists(na, "y.json"),
         "only a profile's own file is written");
   CHECK(!store_failing(), "nothing fails now");
+  /* state.json is damaged and the last good copy has the profile too: its own file, written since, is the newer one */
+  struct utimbuf before = { time(NULL) - 100, time(NULL) - 100 }, older = { time(NULL) - 200, time(NULL) - 200 };
+  for (int later = 0; later < 2; later++) {
+    fresh_dir(base, later ? "h-five" : "h-four", next, sizeof next);
+    snprintf(na, sizeof na, "%s/acct", next);
+    mkdir(na, 0755);
+    put(next, "state.json", "{\"lib\":");
+    put(next, "state.json.bak", was);
+    put(na, "p1.json", "{\"lib\":{\"tt9\":{}}}");
+    snprintf(p, sizeof p, "%s/state.json.bak", next);
+    utime(p, &before);
+    snprintf(p, sizeof p, "%s/p1.json", na);
+    if (!later)
+      utime(p, &older);
+    store_init(next);
+    store_flush();
+    CHECK(contains(na, "p1.json", later ? "tt9" : "A's film"),
+          later ? "a newer file stays" : "an older one is replaced");
+  }
   free(was);
   chmod(a, 0755);
 }

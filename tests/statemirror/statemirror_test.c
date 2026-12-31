@@ -87,9 +87,12 @@ static void files(const char *base) {
   char p[1300], *big = malloc(90000);
   snprintf(p, sizeof p, "%s/tmdb.key", e);
   remove(p);
-  int n = snprintf(big, 90000,
-                   "[{\"id\":\"aaaaaaaa\",\"url\":\"http://x.example/l.m3u\",\"prefs\":{\"pin\":\"abc\",\"q\":1},"
-                   "\"order\":{\"k\":\"");
+  int n =
+      snprintf(big, 90000,
+               "[{\"id\":\"aaaaaaaa\",\"url\":\"http://x.example/l.m3u\",\"prefs\":{\"pin\":\"abc\",\"q\":1,"
+               "\"guide\":\"http://g.example\",\"000000000001\":{\"favorite\":true,\"hidden\":false,\"number\":0,"
+               "\"folder\":\"\"},\"000000000002\":{\"favorite\":false,\"hidden\":true,\"number\":0,\"folder\":\"\"}},"
+               "\"order\":{\"k\":\"");
   memset(big + n, '0', 70000);
   strcpy(big + n + 70000, "\"}}]");
   put(e, "iptv-lists.json", big);
@@ -98,7 +101,8 @@ static void files(const char *base) {
   put(e, "collections.json", big);
   free(big);
   store_set("subsLang", "eng");
-  CHECK(store_flush() && !has("k123") && has("x.example") && has("abc") && !has("order") && !has("cccc"),
+  CHECK(store_flush() && !has("k123") && has("x.example") && has("abc") && !has("order") && !has("cccc") &&
+            has("g.example") && has("000000000001") && !has("000000000002"),
         "removed: not kept; too long: what matters of it, or nothing");
   free(kept);
   kept = strdup("{\"files\":{\"../out\":\"x\",\"state.json\":\"{}\",\"tmdb.key\":3}}");

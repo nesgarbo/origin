@@ -180,6 +180,7 @@ static cJSON *load_json(const char *p, int *present) {
   return r;
 }
 static int ixStale = 1; /* the index below is stale */
+static Uint32 heldAt; /* when the profiles' files that could not be written were last tried by store_pump */
 static int noSave; /* state.json is there and could not be read or moved aside: nothing is written over it */
 static char unreadable[1130];
 /* the unreadable state.json moved out of the way, whole, so that it is kept and the next save does not replace it */
@@ -218,8 +219,8 @@ static size_t mirror_most(const cJSON *it) { /* 0: not kept */
   return 0;
 }
 /* the same for files of the data folder that no account gives back: the viewer's own playlists, imported collections
-   and keys, as {"<name>": its text}. A file over its most bytes is left out; of the playlists their names, addresses
-   and locks go all the same */
+   and keys, as {"<name>": its text}. A file over its most bytes is left out; of the playlists their names, addresses,
+   guides and locks go all the same, and the favourites, numbers and folders of their channels while they fit */
 #define MIRROR_FILES "files"
 static struct {
   const char *name;
@@ -232,18 +233,43 @@ static struct {
                     { "tmdb.key.src", 1024, 0, -1, NULL },
                     { "trakt.key", 1024, 0, -1, NULL } };
 #define NMIRRORFILES ((int)(sizeof mirrorFiles / sizeof *mirrorFiles))
-static char *lists_short(const char *text) { /* without what a fetch of the playlist or the viewer can make again */
+/* a channel's own choices without the fields that say nothing; NULL: none left */
+static cJSON *choice_short(cJSON *p) {
+  const cJSON *n = cJSON_GetObjectItemCaseSensitive(p, "number"), *f = cJSON_GetObjectItemCaseSensitive(p, "folder");
+  if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(p, "favorite")))
+    cJSON_DeleteItemFromObjectCaseSensitive(p, "favorite");
+  if (!cJSON_IsNumber(n) || n->valuedouble <= 0)
+    cJSON_DeleteItemFromObjectCaseSensitive(p, "number");
+  if (!cJSON_IsString(f) || !*f->valuestring)
+    cJSON_DeleteItemFromObjectCaseSensitive(p, "folder");
+  cJSON_DeleteItemFromObjectCaseSensitive(p, "hidden");
+  if (cJSON_IsObject(p) && p->child)
+    return p;
+  cJSON_Delete(p);
+  return NULL;
+}
+static char *lists_short(const char *text,
+                         int channels) { /* without what a fetch of the playlist or the viewer can make again */
   cJSON *a = cJSON_Parse(text), *o;
   cJSON_ArrayForEach(o, a) {
-    cJSON *prefs = cJSON_DetachItemFromObjectCaseSensitive(o, "prefs"),
-          *pin = cJSON_DetachItemFromObjectCaseSensitive(prefs, "pin");
-    cJSON_Delete(prefs);
+    cJSON *was = cJSON_DetachItemFromObjectCaseSensitive(o, "prefs"), *prefs = cJSON_CreateObject();
+    while (prefs && was && was->child) {
+      cJSON *p = cJSON_DetachItemViaPointer(was, was->child);
+      int own = p->string && (!strcmp(p->string, "pin") || !strcmp(p->string, "guide"));
+      if (!own && (!channels || !p->string || strlen(p->string) != 12 || !cJSON_IsObject(p))) {
+        cJSON_Delete(p);
+        continue;
+      }
+      if (own || (p = choice_short(p)))
+        cJSON_AddItemToArray(prefs, p); /* (it has its name already) */
+    }
+    cJSON_Delete(was);
     cJSON_DeleteItemFromObjectCaseSensitive(o, "order");
     cJSON_DeleteItemFromObjectCaseSensitive(o, "ids");
-    if (pin && (prefs = cJSON_AddObjectToObject(o, "prefs")))
-      cJSON_AddItemToObject(prefs, "pin", pin);
+    if (prefs && prefs->child)
+      cJSON_AddItemToObject(o, "prefs", prefs);
     else
-      cJSON_Delete(pin);
+      cJSON_Delete(prefs);
   }
   char *t = cJSON_IsArray(a) ? cJSON_PrintUnformatted(a) : NULL;
   cJSON_Delete(a);
@@ -262,7 +288,12 @@ static void mirror_file_read(int i) {
   free(mirrorFiles[i].text);
   char *t = mirrorFiles[i].text = there ? read_all(p, NULL) : NULL;
   if (t && !i && strlen(t) > mirrorFiles[i].most) {
-    mirrorFiles[i].text = lists_short(t);
+    char *s = lists_short(t, 1);
+    if (s && strlen(s) > mirrorFiles[i].most) {
+      free(s);
+      s = lists_short(t, 0);
+    }
+    mirrorFiles[i].text = s;
     free(t);
   }
   if (mirrorFiles[i].text && strlen(mirrorFiles[i].text) > mirrorFiles[i].most) {
@@ -425,8 +456,9 @@ void store_init(const char *dataDir) {
   char bak[1120], bad[1120];
   snprintf(bak, sizeof bak, "%s.bak", path);
   snprintf(bad, sizeof bad, "%s.corrupt", path);
-  int present = 0;
+  int present = 0, fromBak = 0;
   dirty = dirtyLazy = 0;
+  heldAt = 0;
   ixStale = 1;
   noSave = 0;
   snprintf(unreadable, sizeof unreadable, "%s.unreadable", path);
@@ -435,6 +467,7 @@ void store_init(const char *dataDir) {
     rename(path, bad);
     fprintf(stderr, "[store] state.json is damaged: kept as state.json.corrupt\n");
     root = load_json(bak, NULL);
+    fromBak = root != NULL;
     if (root) {
       fprintf(stderr, "[store] using the last good copy, state.json.bak\n");
       /* state.json is not in its place any more: unsaved, the next start would find none, never try the .bak and start
@@ -452,6 +485,7 @@ void store_init(const char *dataDir) {
       fprintf(stderr, "[store] state.json could not be read or moved: not saving over it\n");
     }
     root = load_json(bak, NULL);
+    fromBak = root != NULL;
     if (root) {
       fprintf(stderr, "[store] using the last good copy, state.json.bak\n");
       dirty = 1; /* (as above: written back as state.json; with noSave, store_flush first moves the file aside) */
@@ -464,6 +498,7 @@ void store_init(const char *dataDir) {
       fprintf(stderr, "[store] could not write %s\n", bak);
     free(good);
   } else if ((root = load_json(bak, NULL))) {
+    fromBak = 1;
     /* None there, but the last good copy is: a damaged state.json was set aside and the copy that ran in its place was
        never written back (a full disk, a crash before the first save). A sign-out removes the copy, so this is not one
      */
@@ -485,7 +520,7 @@ void store_init(const char *dataDir) {
     root = cJSON_CreateObject();
   cJSON *held = cJSON_DetachItemFromObjectCaseSensitive(root, HELD_KEY);
   if (held) {
-    storescope_held_from(held);
+    storescope_held_from(held, fromBak ? bak : NULL);
     dirty = 1; /* (their files are tried at once) */
     dirtyAt = 0;
   }
@@ -1132,7 +1167,10 @@ void store_pump(void) {
 #endif
   if (!dirty || noSave || SDL_GetTicks() - dirtyAt <= (dirtyLazy && saveWait < SAVE_LAZY_MS ? SAVE_LAZY_MS : saveWait))
     return;
-  storescope_held_retry();
+  if (!heldAt || SDL_GetTicks() - heldAt >= 60000) { /* (a whole library, written and synced here: not at every save) */
+    heldAt = SDL_GetTicks() | 1;
+    storescope_held_retry();
+  }
   unsigned long long generation = ++stateGeneration;
 #if SB_STATE_MIRROR
   mirror_sync();

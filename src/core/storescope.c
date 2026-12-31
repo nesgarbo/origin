@@ -127,7 +127,9 @@ cJSON *storescope_held_refs(int *ok) {
   }
   return all;
 }
-void storescope_held_from(cJSON *o) {
+void storescope_held_from(cJSON *o, const char *copy) {
+  struct stat old, now;
+  int older = copy && stat(copy, &old) == 0;
   while (o && o->child) {
     cJSON *it = cJSON_DetachItemViaPointer(o, o->child);
     const char *n = it->string ? it->string : "";
@@ -135,7 +137,7 @@ void storescope_held_from(cJSON *o) {
     char path[1300];
     int k = snprintf(path, sizeof path, "%s/acct/%s", store_data_dir(), n);
     if (!cJSON_IsObject(it) || l < 6 || strcmp(n + l - 5, ".json") || strpbrk(n, "/\\") || k >= (int)sizeof path ||
-        !held_put(it, path))
+        (older && stat(path, &now) == 0 && now.st_mtime >= old.st_mtime) || !held_put(it, path))
       cJSON_Delete(it);
   }
   cJSON_Delete(o);

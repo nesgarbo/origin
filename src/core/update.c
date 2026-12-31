@@ -371,7 +371,7 @@ static void on_manifest(int st, const unsigned char *body, size_t len, void *ud)
   cJSON_Delete(m);
   if (ok)
     done(&r, manual);
-  else if (!manual && !auto_on()) { /* switched off while the website answered: no second request */
+  else if (!manual && !askedMeanwhile && !auto_on()) { /* switched off while the website answered: no second request */
     U.state = UPD_IDLE;
     changed();
   } else {

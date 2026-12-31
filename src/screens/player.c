@@ -10107,8 +10107,12 @@ void player_tick(float dt) {
     auto_sub();
   }
   if (P.tm.waitAt && !P.tm.langDone && P.subMode == SUB_SEARCH && now_() >= P.tm.waitAt) {
-    P.tm.subDone = P.tm.langDone = 1; /* the add-ons took too long: the automatic choice */
+    P.tm.subDone = 1; /* the add-ons took too long for that very track: another one in its language, if one is there */
     auto_sub();
+    if (P.subMode == SUB_SEARCH) {
+      P.tm.langDone = 1; /* none so far: the automatic choice */
+      auto_sub();
+    }
   }
   if (SL.wait && sub_retry_due(&SL.retryAt, now_()) && !strncmp(P.curSub, "ext:", 4))
     subs_load_as(P.curSub + 4, SL.pendingEnc ? SL.pendingEnc : P.subEnc, on_sub_cues, (void *)(uintptr_t)SL.tok);
