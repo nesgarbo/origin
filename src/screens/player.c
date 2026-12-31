@@ -542,6 +542,7 @@ static struct {
   unsigned sizeTok, sizeReq;
   int httpSt, sizeAns, canNext;
   double errAt;
+  int hadLength; /* the player has said how long this video is */
   int heldOn; /* loaded again while paused: it is held once its picture is there */
   int cutOff; /* handled as an error: 1 its server went away twice at the same place, 2 it ended with nothing played */
   /* pictured: this source's picture has run at least once (a failure after it is not a stream that "didn't play");
@@ -8150,7 +8151,7 @@ static void start_video(void) {
   P.isTrailer = !strcmp(P.type, "other");
   P.isHls = strstr(P.url, ".m3u8") != NULL;
   P.liveCh = 0;
-  P.heldOn = P.cutOff = 0;
+  P.heldOn = P.cutOff = P.hadLength = 0;
   P.air = 0;
   memset(&P.aw, 0, sizeof P.aw);
   if ((SB_WEBOS ? live_channel() : live_tv()) && !P.isHls) {
@@ -10234,6 +10235,7 @@ void player_tick(float dt) {
     double t = video_time(), b = video_buffered_end();
     if (video_live() && !video_settling() && t >= 0)
       P.lastPos = t;
+    P.hadLength |= dur() > 0;
     if (mkv)
       mkv_set_pos(mkv, t, film_buffered(t, b));
     size_from_reader();
@@ -10586,6 +10588,13 @@ void player_tick(float dt) {
         close_player(0, 0);
         return;
       }
+#if SB_MPV
+      if (!P.hadLength) { /* (mpv says of a lost connection that the film is over: with no length known nobody can tell,
+                             and it does not count as watched) */
+        close_player(0, 0);
+        return;
+      }
+#endif
       save_progress(1);
       mark_watched(1);
       if (next_by_itself() && still_wanted())
@@ -10710,13 +10719,29 @@ static struct {
   int nrow;
   float rowX[MAXROW], rowW[MAXROW], rowY, rowH;
   float colX[4], colW, colTop, colBot;
-  int nit[4];
-  float itY[4][300], itH[4][300];
+  float listY[4]; /* where a column's first line is; itY: each line's place under it */
+  int nit[4], itCap[4];
+  float *itY[4], *itH[4];
   int prompt, card, npr;
   float prX[2], prY[2], prW[2], prH[2];
   int src;
   float srcX, srcTop;
 } PG;
+/* room for the places of a column's n lines; how many of them there is room for */
+static int col_room(int c, int n) {
+  if (n <= PG.itCap[c])
+    return n;
+  int cap = n + 64;
+  float *y = realloc(PG.itY[c], (size_t)cap * sizeof *y);
+  if (y)
+    PG.itY[c] = y;
+  float *h = realloc(PG.itH[c], (size_t)cap * sizeof *h);
+  if (h)
+    PG.itH[c] = h;
+  if (y && h)
+    PG.itCap[c] = cap;
+  return n < PG.itCap[c] ? n : PG.itCap[c];
+}
 /* the paused vignette and the art's shade, baked once into small alpha pictures the GPU stretches, as the page draws
    them into tiny canvases: one quad each, no rings or bands */
 static GLuint vigTex, shTex;
@@ -12567,8 +12592,8 @@ static void draw_tray(void) {
         text_draw(v2, colX + 254, colTop + 12 + 6 * (1 - va), 21, 800, WHITE_A((int)(255 * va)), 0.5f, 0, ALIGN_RIGHT);
       }
       float clTop = colTop + 6 + 6 + L18 + 14, cinX = colX + 10 + 4, cinY = clTop + 2;
-      int cn = col->n < 300 ? col->n : 300;
-      float iy = 0, ys[300], hh[300];
+      int cn = col_room(c, col->n);
+      float iy = 0, *ys = PG.itY[c], *hh = PG.itH[c];
       for (int i = 0; i < cn; i++) {
         ys[i] = iy;
         hh[i] = col_item_h(&col->items[i]);
@@ -12591,10 +12616,7 @@ static void draw_tray(void) {
       PG.colTop = clTop;
       PG.colBot = clTop + 294;
       PG.nit[c] = cn;
-      for (int i = 0; i < cn; i++) {
-        PG.itY[c][i] = cinY + P.tray.colY[c].v + ys[i];
-        PG.itH[c][i] = hh[i];
-      }
+      PG.listY[c] = cinY + P.tray.colY[c].v;
       gfx_clip_push(colX + 10, clTop, 252, 294);
       gfx_offset_push(cinX, cinY + P.tray.colY[c].v);
       int lfa = TM.colA[c].v < 0.999f;
@@ -13030,8 +13052,9 @@ static void ptr_tray(float x, float y, int down) {
       if (x >= PG.colX[c] && x <= PG.colX[c] + PG.colW) {
         if (y < PG.colTop || y > PG.colBot)
           return;
+        float ly = y - PG.listY[c];
         for (int i = 0; i < PG.nit[c] && i < P.tray.cols[c].n; i++)
-          if (y >= PG.itY[c][i] && y <= PG.itY[c][i] + PG.itH[c][i]) {
+          if (ly >= PG.itY[c][i] && ly <= PG.itY[c][i] + PG.itH[c][i]) {
             TItem *it = &P.tray.cols[c].items[i];
             if (!focusable(it))
               return;
