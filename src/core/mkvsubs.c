@@ -1729,7 +1729,8 @@ static void add_line(MkvSession *s, int i, const Block *blk) {
   Line ln;
   char *raw = NULL;
   int ok = t && blk->payload && make_line(s, t, blk, p->t, p->d, &ln, &raw);
-  mark_done(s, i, blk->payload != NULL); /* (a line with no words was read as well) */
+  /* (a line with no words was read as well; one packed in a way that is not read here was not) */
+  mark_done(s, i, blk->payload && (!t || !t->tr->hasComp || t->tr->compAlgo == 0 || t->tr->compAlgo == 3));
   if (ok)
     ts_add(t, &ln, i, 0, raw);
   else

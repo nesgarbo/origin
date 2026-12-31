@@ -2281,9 +2281,14 @@ static void build(void) {
           OO, 2, "false");
 #endif
 #if SB_HAS_VOICES
-  set_s(&audS[naud++], "audioVoices", "Clearer voices",
-        "For a film in surround on two speakers or headphones: voices louder, effects softer. From the next film", OO,
-        2, "false");
+#ifdef __ANDROID__
+  const char *voices = "For films in surround: voices louder, effects softer. The sound goes out in stereo, to a "
+                       "receiver too. From the next film";
+#else
+  const char *voices =
+      "For a film in surround on two speakers or headphones: voices louder, effects softer. From the next film";
+#endif
+  set_s(&audS[naud++], "audioVoices", "Clearer voices", voices, OO, 2, "false");
 #endif
   set_s(&audS[naud++], "uiSound", "Interface sounds", "A soft click as you move between titles", OO, 2, "false");
   set_s(&audS[naud++], "uiSoundVol", "Interface sound level",

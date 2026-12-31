@@ -1,4 +1,5 @@
 #include "platform/android/crashrec.h"
+#include <ctype.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,8 +69,21 @@ static void pb_text(Pb s, char *o, size_t cap) { /* one line, no control charact
 }
 
 /* ---- a native crash ---- */
+/* a function's name with a space in every 24 letters: the shared log takes a longer run of them for a key (logscrub) */
+static void fn_shown(const char *fn, char *out, size_t cap) {
+  size_t j = 0, run = 0;
+  for (; *fn && j + 2 < cap; fn++) {
+    run = isalnum((unsigned char)*fn) || *fn == '_' || *fn == '-' ? run + 1 : 0;
+    if (run == 24) {
+      out[j++] = ' ';
+      run = 1;
+    }
+    out[j++] = *fn;
+  }
+  out[j] = 0;
+}
 static int frame_line(Pb m, int i, FILE *out) {
-  char fn[160] = "", file[256] = "";
+  char fn[160] = "", shown[180], file[256] = "";
   uint64_t pc = 0, off = 0;
   for (PbF f; pb_next(&m, &f);) {
     if (f.field == 1 && f.wire == 0)
@@ -83,8 +97,9 @@ static int frame_line(Pb m, int i, FILE *out) {
   }
   const char *base = strrchr(file, '/'); /* (the folder of an installed app is a long random name) */
   base = base ? base + 1 : file;
+  fn_shown(fn, shown, sizeof shown);
   if (fn[0])
-    fprintf(out, "[android]   #%02d %s+%llx (%s+%llu)\n", i, *base ? base : "?", (unsigned long long)pc, fn,
+    fprintf(out, "[android]   #%02d %s+%llx (%s+%llu)\n", i, *base ? base : "?", (unsigned long long)pc, shown,
             (unsigned long long)off);
   else
     fprintf(out, "[android]   #%02d %s+%llx\n", i, *base ? base : "?", (unsigned long long)pc);

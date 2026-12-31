@@ -383,9 +383,17 @@ static void on_signal(int sig, siginfo_t *si, void *uc) {
     m[k++] = '\n';
     write_all(fileFd, m, k);
 #ifdef __APPLE__
-    static int once; /* (another thread that crashes meanwhile, or this one again: only the mark above) */
-    if (!__atomic_exchange_n(&once, 1, __ATOMIC_SEQ_CST))
+    /* the first thread that crashes writes; another one waits for it, as it would end the app while that writes; this
+       one again: only the mark above */
+    static unsigned owner;
+    static int done;
+    unsigned me = pthread_mach_thread_np(pthread_self()), none = 0;
+    if (__atomic_compare_exchange_n(&owner, &none, me, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
       crash_apple_write(fileFd, crashVer, si, uc);
+      __atomic_store_n(&done, 1, __ATOMIC_SEQ_CST);
+    } else
+      for (int i = 0; none != me && i < 200 && !__atomic_load_n(&done, __ATOMIC_SEQ_CST); i++)
+        usleep(10000);
 #endif
 #ifdef SB_CRASH_FRAMES
     if (mine) { /* where: the version, the address, the code and its caller, the thread, the code addresses found on the

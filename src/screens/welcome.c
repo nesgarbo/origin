@@ -46,6 +46,7 @@
 #include "core/httpd.h"
 #include "core/i18n.h"
 #include "core/keys.h"
+#include "core/prof.h"
 #include "core/store.h"
 #include "core/update.h"
 #include "core/json.h"
@@ -413,7 +414,8 @@ static void topbar(int cur, float pill, float ping) {
   app_caret_draw(136, BAR_Y, WHITE_A(217));
 }
 /* the menu the picture opens (profpanel.c), its Settings row lit; k 0..1 out of the picture */
-static void profile_menu(float k) {
+static void profile_menu(float k,
+                         int onTop) { /* onTop: the focus is on the profile, as with an account that has them */
   if (k <= 0.004f)
     return;
   static const char *IC[3] = { "nav_set", "set_logs", "set_out" }, *LB[3] = { "Settings", "Share logs", "Exit" };
@@ -425,18 +427,22 @@ static void profile_menu(float k) {
   gfx_shadow(36, 4 + 18, cw, ch, 24, 48, BLACK_A(120));
   gfx_rrect(36, 4, cw, ch, 24, RGBA(0x31, 0x31, 0x34, 248));
   gfx_opacity_pop();
-  app_profile_pic(68, BAR_Y - 24, 48, 8);
   gfx_opacity_push(cl01((k - 0.35f) / 0.65f));
-  text_draw(T("Account"), 140, BAR_Y - text_line_height(28) / 2.0f, 28, 600, WHITE_A(235), 0, 0, ALIGN_LEFT);
+  if (onTop)
+    lit_box(48, 16, w - 24, 92, 16, FOCUS_C, ok_press());
+  text_draw(T("Account"), 140, BAR_Y - text_line_height(28) / 2.0f, 28, 600, onTop ? FOCUS_INK : WHITE_A(235), 0, 0,
+            ALIGN_LEFT);
   for (int i = 0; i < 3; i++) {
     float y = 112 + i * 72;
-    if (!i)
+    int on = !i && !onTop;
+    if (on)
       lit_box(48, y, w - 24, 72, 16, FOCUS_C, ok_press());
-    uint32_t c = i ? WHITE_A(235) : FOCUS_INK;
+    uint32_t c = on ? FOCUS_INK : WHITE_A(235);
     icon_draw(IC[i], 76, y + 20, 32, c);
     text_draw(T(LB[i]), 140, y + 36 - text_line_height(28) / 2.0f, 28, 500, c, 0, 0, ALIGN_LEFT);
   }
   gfx_opacity_pop();
+  app_profile_pic(68, BAR_Y - 24, 48, 8);
 }
 /* Home: a title's backdrop and words, its row (focus: the card with the focus, -1 none; hold 0..1 held on it) */
 static float rowY(void) {
@@ -681,27 +687,31 @@ static void cam_off(void) {
   gfx_offset_pop();
   camOn = 0;
 }
-/* no colour keys: Up to the tabs, Left to Search, Left again for the profile's menu, OK on its Settings, then Back */
+/* no colour keys: Up to the tabs, Left to Search, Left again for the profile's menu, OK on its Settings, then Back.
+   An account with profiles has them first in that menu: Down to Settings */
+#define MENU_DOWN (prof_count() > 0 ? 1.0f : 0)
 static void sc_menu(float t) {
   float L = step_len(PV_KEYS, 0);
   t = fmodf(t, L);
-  float up = sstep(0.7f, 0.9f, t), m = eo(2.7f, 3.0f, t) * (1 - eo(4.1f, 4.3f, t)), pa = vis(t, 4.1f, 7.4f, 0.3f),
-        s = 0.9f + 0.1f * ease_apply(EASE_OUT, pa);
-  cam(t, 0.1f, 4.4f, 40, 40, 1.5f); /* in on the bar's start; out as Settings fills the screen */
-  home(1, up > 0.5f && t < 7.2f ? -1 : 1, 0, 0);
+  float d = MENU_DOWN, up = sstep(0.7f, 0.9f, t), m = eo(2.7f, 3.0f, t) * (1 - eo(4.1f + d, 4.3f + d, t)),
+        pa = vis(t, 4.1f + d, 7.4f + d, 0.3f), s = 0.9f + 0.1f * ease_apply(EASE_OUT, pa);
+  cam(t, 0.1f, 4.4f + d, 40, 40, 1.5f); /* in on the bar's start; out as Settings fills the screen */
+  home(1, up > 0.5f && t < 7.2f + d ? -1 : 1, 0, 0);
   if (pa > 0.004f) {
     gfx_scale_push(s, s, SB_W / 2, SB_H / 2);
     settings_page(pa, SP_PREFS, -1, 0);
     gfx_scale_pop();
   }
   topbar(pa > 0.5f ? -1 : TB_HOME, up > 0.5f && t < 2.7f ? TB_HOME - glide(1.7f, t) : -1, 0);
-  profile_menu(m);
+  profile_menu(m, d > 0 && t < 4.0f);
   cam_off();
   press(K_UP, T("Move"), vis(t, 0.3f, 1.3f, 0.2f), (t - 0.6f) / 0.35f, SB_W / 2, PRESS_Y);
   press(K_LEFT, T("Search"), vis(t, 1.3f, 2.3f, 0.2f), (t - 1.6f) / 0.35f, SB_W / 2, PRESS_Y);
   press(K_LEFT, T("Profile"), vis(t, 2.3f, 3.4f, 0.2f), (t - 2.6f) / 0.35f, SB_W / 2, PRESS_Y);
-  press(K_OK, T("Settings"), vis(t, 3.4f, 4.6f, 0.2f), (t - 3.9f) / 0.35f, SB_W / 2, PRESS_Y);
-  press(K_BACK, T("Back"), vis(t, 6.6f, 7.8f, 0.2f), (t - 7.0f) / 0.35f, SB_W / 2, PRESS_Y);
+  if (d > 0)
+    press(K_DOWN, T("Move"), vis(t, 3.4f, 4.4f, 0.2f), (t - 3.7f) / 0.35f, SB_W / 2, PRESS_Y);
+  press(K_OK, T("Settings"), vis(t, 3.4f + d, 4.6f + d, 0.2f), (t - 3.9f - d) / 0.35f, SB_W / 2, PRESS_Y);
+  press(K_BACK, T("Back"), vis(t, 6.6f + d, 7.8f + d, 0.2f), (t - 7.0f - d) / 0.35f, SB_W / 2, PRESS_Y);
 }
 static void sc_keys(int st, float t) {
   if (st == 0 && !ckeys())
@@ -2349,7 +2359,7 @@ static void close_guide(void) {
 static float step_len(int pv, int st) {
   switch (pv) {
   case PV_KEYS:
-    return st == 0 && !ckeys() ? 8.5f : kst(st) == 3 ? 6.5f : 7.0f;
+    return st == 0 && !ckeys() ? 8.5f + MENU_DOWN : kst(st) == 3 ? 6.5f : 7.0f;
   case PV_HOLD:
     return st == 0 ? 5.0f : st == 1 ? 7.0f : 6.0f;
   case PV_STREAMS:

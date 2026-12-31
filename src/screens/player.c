@@ -8347,6 +8347,17 @@ static void on_p2p(void *ud, const char *url, const char *err, uint64_t size, P2
 static void on_usenet(void *ud, const char *url, const char *err, unsigned long long size) {
   on_p2p(ud, url, err, size, P2P_LAN); /* (a plain local address, as a LAN server's: not the engine's) */
 }
+/* the page of a YouTube video that failed while the app was choosing: opened when no other stream is left
+ * (on_best_done)
+ */
+static char ytPage[80], ytPageVid[80];
+static void yt_page_open(const char *page) {
+  char url[sizeof ytPage];
+  snprintf(url, sizeof url, "%s", page);
+  ytPage[0] = 0;
+  close_player(0, 0);
+  app_open_external(url, T("Couldn’t play this YouTube video"));
+}
 static void on_yt(const Trailer *t, const char *err, void *ud) {
   if (!P.open || P.closing || (unsigned)(uintptr_t)ud != p2pTok)
     return;
@@ -8357,10 +8368,15 @@ static void on_yt(const Trailer *t, const char *err, void *ud) {
     /* YouTube gives other apps no address for most videos now: its own app, or the browser, shows this one */
     char page[80], id[20];
     snprintf(page, sizeof page, "https://www.youtube.com/watch?v=%s", P.url + 5);
-    if (!kids_active() && !net_link_down() && vid_link(page, id, sizeof id)) {
-      close_player(0, 0);
-      app_open_external(page, T("Couldn’t play this YouTube video"));
-    } else
+    int opens = !kids_active() && !net_link_down() && vid_link(page, id, sizeof id);
+    if (opens && autoPick && autoTries < AUTO_TRIES && !one_source() && !P.downloadKey && strcmp(P.type, "other")) {
+      snprintf(ytPage, sizeof ytPage, "%s", page); /* (the app's pick: another stream of this title goes first) */
+      snprintf(ytPageVid, sizeof ytPageVid, "%s", P.vid);
+      opens = 0;
+    }
+    if (opens)
+      yt_page_open(page);
+    else
       fail(T("Couldn’t play this YouTube video"));
     return;
   }
@@ -8467,6 +8483,10 @@ static void on_best_done(const Stream *s, const BestRate *r, void *ud) {
       toast(r->sum, 6000, NULL);
       snprintf(closeVid, sizeof closeVid, "%s", P.vid);
       close_player(1, 0);
+      return;
+    }
+    if (failedSess == bestSess && ytPage[0] && !strcmp(ytPageVid, P.vid) && !kids_active() && !net_link_down()) {
+      yt_page_open(ytPage);
       return;
     }
     if (failedSess == bestSess && failedWhy[0]) { /* (they were tried: what the last one ended with) */

@@ -1538,7 +1538,7 @@ static void draw_right(float x, float top, float bottom, int rtl) {
     if (i == R.expanded && R.pgText)
       c.text = R.pgText;
     revpanel_draw_comment(x, cy, RW, &c, f, R.nl[i], 1);
-    if (f && R.more[i]) {
+    if (f && (R.more[i] || (i == R.expanded && R.pgN > 1))) { /* (a spoiler shown has its pages too) */
       float hy = cy + 16 + 48 + (R.nl[i] > 0 ? R.nl[i] : 1) * CM_LH + 10 +
                  text_line_height(20) / 2; /* a long one, focused: OK reads it whole (or folds it back) */
       char hint[64];

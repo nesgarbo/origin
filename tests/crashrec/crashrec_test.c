@@ -51,6 +51,7 @@ static void thread(Buf *o, int id, const char *name, int frames) {
   num(&r, 2, ~0ull);
   bytes(&t, 3, r.b, r.n);
   frame(&t, 0x51a3c, "abort", 164, "/apex/com.android.runtime/lib64/bionic/libc.so");
+  frame(&t, 0x20, "art_quick_invoke_static_stub", 8, "/apex/com.android.art/lib64/libart.so");
   frame(&t, 0x9f10, NULL, 0, "/data/app/~~abc==/tv.stremioorigin.app-x/lib/arm64/libmain.so");
   for (int i = 0; i < frames; i++)
     frame(&t, 16, "deep", 1, "/system/lib64/libart.so");
@@ -101,7 +102,8 @@ int main(void) {
   OK(strstr(s, "abort message: terminating due to uncaught exception of type std::bad_alloc\n"), "abort: %s", s);
   OK(strstr(s, "cause: null pointer dereference\n"), "cause: %s", s);
   OK(strstr(s, "#00 libc.so+51a3c (abort+164)\n"), "frame 0: %s", s);
-  OK(strstr(s, "#01 libmain.so+9f10\n") && !strstr(s, "/data/app"), "frame 1, without its folder: %s", s);
+  OK(strstr(s, "#01 libart.so+20 (art_quick_invoke_static _stub+8)\n"), "a long name, in pieces: %s", s);
+  OK(strstr(s, "#02 libmain.so+9f10\n") && !strstr(s, "/data/app"), "frame 2, without its folder: %s", s);
   OK(strstr(s, "#23 ") && !strstr(s, "#24 "), "24 frames at most: %s", s);
   OK(n == count(s, '\n') && n == 27, "lines %d of %d", n, count(s, '\n'));
   free(s);

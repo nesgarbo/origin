@@ -120,7 +120,7 @@ static void draw_page(void) {
       text_draw(sl, x + 30, top + PH_TOPBAR / 2 - text_line_height(PH_TX_SMALL + 1) / 2.0f, PH_TX_SMALL + 1, 600,
                 PH_TXT, 0, w - 34, ALIGN_LEFT);
     hit_act(x, top + PH_TOPBAR / 2 - 22, w, 44, sort_act, 0, 0);
-    if (lib_ph_count() > 1) { /* Pick for me */
+    if (lib_ph_count() > 0) { /* Pick for me */
       x -= 8 + 32;
       gfx_circle(x + 16, top + PH_TOPBAR / 2, 16, touch_pressed(NULL, pick_act, 0, 0) ? WHITE_A(60) : WHITE_A(20));
       icon_draw("shuffle", x + 7, top + PH_TOPBAR / 2 - 9, 18, PH_TXT2);
