@@ -4,6 +4,7 @@
    before the crash report is written, so the report reaches the terminal / device log even though this
    thread never sees it. */
 #include "core/applog.h"
+#include "core/logtail.h"
 #include "core/logseal.h"
 #include "core/sbthread.h"
 #include "core/net.h"
@@ -693,29 +694,22 @@ char *applog_bundle(void) {
   }
 #endif
   b_add(&b, "\n\n== app ==\n");
-  /* the last 400 lines of the kept file (each scrubbed again, as the helper did), else the ones in memory */
+  /* the last 400 lines of the kept file (each scrubbed again, as the helper did; of the frame counters only the newest),
+     else the ones in memory (a file it could not write to) */
   char *f = fileFd >= 0 ? read_file(filePath, APPLOG_MAX + 65536) : NULL, *p = NULL;
-  int lines = 0; /* (a file it could not write to: the lines in memory) */
   long lastCrash = -1;
   if (f) {
     for (char *q = f; (q = strstr(q, "[crash] signal")); q++)
       lastCrash = q - f;
   } /* (found before the lines below are cut up) */
   if (f && *f) {
-    size_t n = strlen(f);
-    p = f + n;
-    while (p > f && lines <= 400) {
-      p--;
-      if (*p == '\n')
-        lines++;
-    }
-    if (*p == '\n')
-      p++;
+    char *frames;
+    p = lt_from(f, 400, 60, &frames);
     for (char *s = p; *s;) {
       char *e = strchr(s, '\n');
       if (e)
         *e = 0;
-      if (*s) {
+      if (*s && (s >= frames || !lt_frame(s))) {
         char *c = logscrub_line(s);
         b_add(&b, c);
         b_add(&b, "\n");
